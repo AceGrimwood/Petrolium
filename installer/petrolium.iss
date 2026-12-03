@@ -24,6 +24,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
 OutputBaseFilename=Petrolium-Setup-{#AppVersion}
+SetupIconFile=..\icon.ico
 UninstallDisplayIcon={app}\petrolium.exe
 UninstallDisplayName=Petrolium
 Compression=lzma2

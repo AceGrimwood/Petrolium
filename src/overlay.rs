@@ -147,7 +147,8 @@ type Galley = std::sync::Arc<egui::Galley>;
 
 /// Draws the overlay with its top-left at `origin`. `scale` = points per screen pixel.
 /// Returns the size it covers.
-pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, scale: f32, bad: Color32) -> Vec2 {
+/// `draw_bg: false` leaves the background to the overlay window's backdrop (see `winapi::overlay_backdrop`).
+pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, scale: f32, bad: Color32, draw_bg: bool) -> Vec2 {
     let f = o.font_size * scale;
     let family = if o.mono { FontFamily::Monospace } else { FontFamily::Proportional };
     let big = FontId::new(f, family.clone());
@@ -262,10 +263,8 @@ pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, sca
 
     let size = Vec2::new(width + 2.0 * pad, y + 2.0 * pad);
     let at = origin + Vec2::splat(pad);
-    if o.bg[3] > 0 {
-        // Solid: the overlay window can only be fully see-through or not at all.
-        let bg = Color32::from_rgb(o.bg[0], o.bg[1], o.bg[2]);
-        painter.rect_filled(Rect::from_min_size(origin, size), 3.0 * scale, if [o.bg[0], o.bg[1], o.bg[2]] == KEY { SHADOW } else { bg });
+    if draw_bg && o.bg[3] > 0 {
+        painter.rect_filled(Rect::from_min_size(origin, size), 3.0 * scale, Color32::from_rgba_unmultiplied(o.bg[0], o.bg[1], o.bg[2], o.bg[3]));
     }
     for (r, data, top, col) in graphs {
         let r = r.translate(at.to_vec2());
@@ -352,6 +351,7 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
             ctx.data_mut(|d| d.insert_temp(shown_key, want_shown));
             ctx.send_viewport_cmd(ViewportCommand::Visible(want_shown));
         }
+        crate::winapi::overlay_backdrop(TITLE, want_shown.then_some(o.bg));
         if !fr.visible {
             return;
         }
@@ -364,7 +364,7 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos.into()));
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
-            let used = paint(ui.painter(), ui.max_rect().min, o, &content, 1.0 / z, bad);
+            let used = paint(ui.painter(), ui.max_rect().min, o, &content, 1.0 / z, bad, false);
             if (used - size).length() > 0.5 {
                 ui.ctx().data_mut(|d| d.insert_temp(size_key, used));
                 ui.ctx().request_repaint();

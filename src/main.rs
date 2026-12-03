@@ -545,6 +545,11 @@ impl eframe::App for App {
     }
 }
 
+/// The app icon (icon.png), for the window, taskbar and tray. The exe's own icon is icon.ico (build.rs).
+pub fn icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../icon.png")).expect("icon.png is a valid PNG")
+}
+
 fn main() -> eframe::Result {
     if !winapi::claim_single_instance() {
         return Ok(());
@@ -552,7 +557,7 @@ fn main() -> eframe::Result {
     // Windows startup launches us with --background: tray only, no window.
     let background = std::env::args().any(|a| a == "--background");
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1000.0, 640.0]).with_title("Petrolium").with_visible(!background),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1000.0, 640.0]).with_title("Petrolium").with_icon(icon()).with_visible(!background),
         // The benchmark must not be capped at the monitor refresh rate.
         glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
         // OpenGL draws through the window surface Windows' color key works on, which is what

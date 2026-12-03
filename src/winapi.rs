@@ -116,7 +116,6 @@ unsafe extern "system" {
 /// False if the window does not exist yet.
 pub fn prepare_overlay(title: &str, key: [u8; 3]) -> bool {
     const LWA_COLORKEY: u32 = 1;
-    const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
     unsafe {
         let hwnd = FindWindowW(std::ptr::null(), wide(title).as_ptr());
         if hwnd == 0 {
@@ -124,16 +123,124 @@ pub fn prepare_overlay(title: &str, key: [u8; 3]) -> bool {
         }
         let colorref = key[0] as u32 | (key[1] as u32) << 8 | (key[2] as u32) << 16;
         SetLayeredWindowAttributes(hwnd, colorref, 255, LWA_COLORKEY);
-        let on: i32 = 1;
+        dwm_osd_look(hwnd);
+        true
+    }
+}
+
+/// No show/hide animation, and none of the thin frame and round corners Windows 11 gives
+/// borderless windows: neither belongs on an OSD.
+unsafe fn dwm_osd_look(hwnd: isize) {
+    const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWA_BORDER_COLOR: u32 = 34;
+    let (on, square, no_border) = (1i32, 1i32, 0xFFFF_FFFEu32 as i32);
+    unsafe {
         DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &on, 4);
-        // Windows 11 frames borderless windows with a thin line and round corners: neither belongs on an OSD.
-        const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-        const DWMWA_BORDER_COLOR: u32 = 34;
-        let square: i32 = 1;
-        let no_border: i32 = 0xFFFF_FFFEu32 as i32;
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &square, 4);
         DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &no_border, 4);
-        true
+    }
+}
+
+#[repr(C)]
+struct WndClassExW {
+    size: u32,
+    style: u32,
+    wnd_proc: unsafe extern "system" fn(isize, u32, usize, isize) -> isize,
+    cls_extra: i32,
+    wnd_extra: i32,
+    instance: isize,
+    icon: isize,
+    cursor: isize,
+    background: isize,
+    menu_name: *const u16,
+    class_name: *const u16,
+    icon_small: isize,
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn DefWindowProcW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    fn RegisterClassExW(class: *const WndClassExW) -> u16;
+    fn CreateWindowExW(ex: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: isize, menu: isize, inst: isize, param: *const u8) -> isize;
+    fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
+    fn SetClassLongPtrW(hwnd: isize, index: i32, value: isize) -> usize;
+    fn InvalidateRect(hwnd: isize, rect: *const [i32; 4], erase: i32) -> i32;
+}
+
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn CreateSolidBrush(color: u32) -> isize;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> isize;
+}
+
+/// (window, color it shows now) of the overlay's backdrop; 0 until first needed.
+static BACKDROP: std::sync::Mutex<(isize, [u8; 4])> = std::sync::Mutex::new((0, [0; 4]));
+
+/// A see-through overlay background: the overlay window itself can only show a pixel fully or
+/// not at all (color key), so a partly opaque background is a second, plain window of that color
+/// and opacity, kept exactly behind the overlay window titled `overlay`. `None` hides it.
+/// Must be called on the thread that runs the window event loop.
+pub fn overlay_backdrop(overlay: &str, show: Option<[u8; 4]>) {
+    const WS_EX: u32 = 0x0008_0000 | 0x20 | 0x80 | 0x8 | 0x0800_0000; // layered, transparent, tool, topmost, noactivate
+    const WS_POPUP: u32 = 0x8000_0000;
+    const LWA_ALPHA: u32 = 2;
+    const GCLP_HBRBACKGROUND: i32 = -10;
+    const SWP_NOACTIVATE: u32 = 0x10;
+    const SWP_SHOWWINDOW: u32 = 0x40;
+    let mut b = BACKDROP.lock().unwrap();
+    unsafe {
+        let Some(c) = show.filter(|c| c[3] > 0) else {
+            if b.0 != 0 {
+                ShowWindow(b.0, 0);
+            }
+            return;
+        };
+        let target = FindWindowW(std::ptr::null(), wide(overlay).as_ptr());
+        let mut r = [0i32; 4];
+        if target == 0 || GetWindowRect(target, &mut r) == 0 {
+            return;
+        }
+        if b.0 == 0 {
+            let class = wide("PetroliumBackdrop");
+            let inst = GetModuleHandleW(std::ptr::null());
+            let wc = WndClassExW {
+                size: std::mem::size_of::<WndClassExW>() as u32,
+                style: 0,
+                wnd_proc: DefWindowProcW,
+                cls_extra: 0,
+                wnd_extra: 0,
+                instance: inst,
+                icon: 0,
+                cursor: 0,
+                background: 0,
+                menu_name: std::ptr::null(),
+                class_name: class.as_ptr(),
+                icon_small: 0,
+            };
+            RegisterClassExW(&wc);
+            let hwnd = CreateWindowExW(WS_EX, class.as_ptr(), wide("Petrolium overlay backdrop").as_ptr(), WS_POPUP, 0, 0, 1, 1, 0, 0, inst, std::ptr::null());
+            if hwnd == 0 {
+                return;
+            }
+            dwm_osd_look(hwnd);
+            *b = (hwnd, [0; 4]); // color [0;4] never matches a shown one: set below
+        }
+        if b.1 != c {
+            let old = SetClassLongPtrW(b.0, GCLP_HBRBACKGROUND, CreateSolidBrush(c[0] as u32 | (c[1] as u32) << 8 | (c[2] as u32) << 16));
+            if old != 0 {
+                DeleteObject(old as isize);
+            }
+            SetLayeredWindowAttributes(b.0, 0, c[3], LWA_ALPHA);
+            InvalidateRect(b.0, std::ptr::null(), 1);
+            b.1 = c;
+        }
+        // Inserted after the overlay: directly beneath it, and topmost like it.
+        SetWindowPos(b.0, target, r[0], r[1], r[2] - r[0], r[3] - r[1], SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 }
 

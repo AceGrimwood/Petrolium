@@ -59,7 +59,7 @@ pub fn show(ctx: &Context, o: &mut OverlayStyle, bad: Color32, content: &Content
                 o.pos[0] = (o.pos[0] + d.x).max(0.0);
                 o.pos[1] = (o.pos[1] + d.y).max(0.0);
             }
-            let used = overlay::paint(ui.painter(), origin, o, content, 1.0 / z, bad);
+            let used = overlay::paint(ui.painter(), origin, o, content, 1.0 / z, bad, true);
             ui.ctx().data_mut(|d| d.insert_temp(size_key, used));
             let frame_c = if r.hovered() || r.dragged() { Color32::from_rgb(255, 200, 60) } else { Color32::from_gray(160) };
             ui.painter().rect_stroke(Rect::from_min_size(origin, used).expand(2.0), 2.0, Stroke::new(1.5, frame_c), egui::StrokeKind::Outside);
@@ -103,7 +103,7 @@ pub fn show(ctx: &Context, o: &mut OverlayStyle, bad: Color32, content: &Content
                         color_button(ui, &mut o.value);
                         ui.label("Values");
                         color_button(ui, &mut o.bg);
-                        ui.label("Background (alpha 0 = see-through like Afterburner, above 0 = solid)");
+                        ui.label("Background (opacity 0 = none, like Afterburner)");
                     });
                     ui.checkbox(&mut o.outline, "Dark outline around text");
                     ui.checkbox(&mut o.mono, "Monospace font");

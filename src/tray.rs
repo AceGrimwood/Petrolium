@@ -22,21 +22,9 @@ pub struct Tray {
     pub actions: Receiver<Action>,
 }
 
-/// A red disc on a dark ring, drawn in code so there is no image asset to ship.
 fn icon() -> Icon {
-    const N: u32 = 32;
-    let mut px = Vec::with_capacity((N * N * 4) as usize);
-    for y in 0..N {
-        for x in 0..N {
-            let d = ((x as f32 - 15.5).powi(2) + (y as f32 - 15.5).powi(2)).sqrt();
-            px.extend_from_slice(&match d {
-                d if d <= 9.0 => [214, 38, 38, 255],
-                d if d <= 14.0 => [40, 40, 40, 255],
-                _ => [0, 0, 0, 0],
-            });
-        }
-    }
-    Icon::from_rgba(px, N, N).expect("icon size matches pixel data")
+    let i = crate::icon();
+    Icon::from_rgba(i.rgba, i.width, i.height).expect("icon size matches pixel data")
 }
 
 impl Tray {
