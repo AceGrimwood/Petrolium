@@ -230,7 +230,7 @@ impl App {
     }
 
     fn drain_samples(&mut self) {
-        let live = self.game_pid().and_then(|pid| self.fps.live(pid));
+        let live = self.game_in_front().and_then(|pid| self.fps.live(pid));
         while let Ok(mut s) = self.rx.try_recv() {
             if let Some(l) = live {
                 (s.fps, s.frametime_ms, s.fps_1pct_low) = (Some(l.fps), Some(l.frametime_ms), Some(l.low_1pct));
@@ -278,6 +278,12 @@ impl App {
     fn overlay_visible(&mut self) -> bool {
         if let Some(pid) = self.game_pid() {
             self.game_seen = Some((pid, Instant::now()));
+            // Found on its own (fullscreen): remember it, so it stays a game windowed too.
+            if let Some(exe) = self.fg.as_ref().and_then(|f| f.exe.clone()) {
+                if !profiles::ordinary(&exe) && !profiles::is_game(&self.settings.games, &self.settings.profiles, Some(&exe)) {
+                    self.settings.games.push(exe);
+                }
+            }
         }
         // A game stays one for a few seconds after it was last confirmed while in front.
         let in_front = self.game_seen.filter(|(pid, seen)| {
@@ -345,7 +351,8 @@ impl App {
     fn overlay_and_editor(&mut self, ctx: &egui::Context) {
         let (style, _) = profiles::resolve(&self.settings.appearance.overlay, &self.settings.profiles, self.style_choice, self.game.as_deref());
         let style = style.clone();
-        let pid = self.game_pid();
+        // The game the overlay is shown for, also in the moments before its frames are confirmed.
+        let pid = self.game_in_front();
         let live = pid.and_then(|p| self.fps.live(p));
         let frame_times = pid.map_or_else(Vec::new, |p| self.fps.frame_times(p, 180));
         if !self.editor_open {

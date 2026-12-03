@@ -60,6 +60,11 @@ const NOT_GAMES: [&str; 14] = [
 /// `None` while FPS capture is unavailable) and fill its screen or draw like a game.
 /// `busy`: it presents frames at a game-like rate, which also catches windowed games and
 /// emulators (RPCS3) that never fill the screen.
+/// Programs never taken as games on their own (browsers, chat, the desktop).
+pub fn ordinary(exe: &str) -> bool {
+    exe.eq_ignore_ascii_case("explorer.exe") || NOT_GAMES.iter().any(|n| n.eq_ignore_ascii_case(exe))
+}
+
 pub fn game_in_front(games: &[String], profiles: &[Profile], exe: Option<&str>, covers_monitor: bool, rendering: Option<bool>, busy: bool) -> bool {
     // Listed: no waiting for frames, which a game just switched to may not have sent yet.
     if is_game(games, profiles, exe) {
