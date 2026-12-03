@@ -147,6 +147,18 @@ impl Stat {
         Stat::Power, Stat::PowerLimit, Stat::CpuUsage, Stat::CpuClock, Stat::Ram,
     ];
 
+    pub fn index(self) -> usize {
+        Stat::ALL.iter().position(|s| *s == self).unwrap_or(0)
+    }
+
+    /// Fixed top of a graph's Y axis, or `None` to scale to the data.
+    pub fn fixed_max(self) -> Option<f32> {
+        match self {
+            Stat::GpuTemp | Stat::GpuUsage | Stat::Vram | Stat::Fan | Stat::PowerLimit | Stat::CpuUsage | Stat::Ram => Some(100.0),
+            _ => None,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Stat::GpuTemp => "GPU temp",
@@ -194,6 +206,37 @@ impl Stat {
             Stat::Fan => "this GPU reports no fan (common on laptops)",
             Stat::PowerLimit | Stat::Power => "driver does not report power for this GPU",
             _ => "not reported by the driver",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_and_app_clocks_are_not_throttling() {
+        assert_eq!(throttle_reason(ThrottleReasons::GPU_IDLE | ThrottleReasons::APPLICATIONS_CLOCKS_SETTING), None);
+    }
+
+    #[test]
+    fn reasons_are_named_in_plain_words() {
+        let r = throttle_reason(ThrottleReasons::SW_POWER_CAP | ThrottleReasons::HW_THERMAL_SLOWDOWN).unwrap();
+        assert!(r.contains("power cap") && r.contains("too hot"));
+    }
+
+    #[test]
+    fn percentages_need_both_numbers() {
+        let s = Snapshot { vram_used_mb: Some(2000.0), ..Default::default() };
+        assert_eq!(s.vram_pct(), None);
+        let s = Snapshot { vram_used_mb: Some(2000.0), vram_total_mb: Some(8000.0), ..s };
+        assert_eq!(s.vram_pct(), Some(25.0));
+    }
+
+    #[test]
+    fn stat_index_matches_all() {
+        for (i, s) in Stat::ALL.iter().enumerate() {
+            assert_eq!(s.index(), i);
         }
     }
 }

@@ -1,19 +1,22 @@
 mod alerts;
 mod benchmark;
+mod customize;
 mod dashboard;
 mod history;
 mod overlay;
 mod sensors;
 mod store;
+mod theme;
 mod words;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Receiver;
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Settings {
-    preset: overlay::Preset,
+    appearance: theme::Appearance,
     alerts: alerts::Alerts,
 }
 
@@ -24,6 +27,7 @@ enum Tab {
     Benchmark,
     History,
     Alerts,
+    Appearance,
 }
 
 struct App {
@@ -33,6 +37,9 @@ struct App {
     tab: Tab,
     selected: sensors::Stat,
     settings: Settings,
+    /// What is on disk / applied, to notice changes.
+    saved: Settings,
+    scale_edit: f32,
     overlay_on: bool,
     bench: benchmark::Benchmark,
     runs: Vec<benchmark::Run>,
@@ -44,13 +51,18 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = cc.egui_ctx.clone();
         let gpu_name = sensors::spawn(tx, move || ctx.request_repaint()).unwrap_or_else(|| "No NVIDIA GPU found".into());
+        let mut settings: Settings = store::load("settings.json");
+        settings.appearance.repair();
+        theme::apply(&cc.egui_ctx, &settings.appearance);
         Self {
             rx,
             gpu_name,
             history: Default::default(),
             tab: Tab::Dashboard,
             selected: sensors::Stat::GpuTemp,
-            settings: store::load("settings.json"),
+            scale_edit: settings.appearance.ui_scale,
+            saved: settings.clone(),
+            settings,
             overlay_on: false,
             bench: Default::default(),
             runs: store::load("benchmarks.json"),
@@ -88,22 +100,16 @@ impl eframe::App for App {
                 self.tab_button(ui, Tab::Benchmark, "Benchmark");
                 self.tab_button(ui, Tab::History, "History");
                 self.tab_button(ui, Tab::Alerts, "Alerts");
+                self.tab_button(ui, Tab::Appearance, "Appearance");
             });
             for msg in &firing {
-                ui.colored_label(words::BAD, format!("⚠ {msg}"));
+                ui.colored_label(self.settings.appearance.level(theme::Level::Bad), format!("⚠ {msg}"));
             }
         });
 
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
-            Tab::Dashboard => dashboard::show(ui, &self.history, &mut self.selected),
-            Tab::Overlay => {
-                ui.checkbox(&mut self.overlay_on, "Show overlay on screen");
-                ui.label("Click-through and always on top. Works over windowed and borderless games, not exclusive fullscreen.");
-                ui.add_space(8.0);
-                for p in overlay::Preset::ALL {
-                    ui.radio_value(&mut self.settings.preset, p, p.name());
-                }
-            }
+            Tab::Dashboard => dashboard::show(ui, &mut self.settings.appearance, &self.history, &mut self.selected),
+            Tab::Overlay => customize::overlay_tab(ui, &mut self.settings.appearance, &mut self.overlay_on),
             Tab::Benchmark => {
                 if self.bench.running() {
                     ui.add(egui::ProgressBar::new(self.bench.progress()).text("Running… keep this window visible"));
@@ -135,6 +141,7 @@ impl eframe::App for App {
                 }
                 ui.label(&self.note);
             }
+            Tab::Appearance => customize::appearance_tab(ui, &mut self.settings.appearance, &mut self.scale_edit),
             Tab::Alerts => {
                 let a = &mut self.settings.alerts;
                 ui.checkbox(&mut a.enabled, "Tell me when something goes over its limit");
@@ -143,8 +150,16 @@ impl eframe::App for App {
             }
         });
 
+        if self.settings != self.saved {
+            if self.settings.appearance != self.saved.appearance {
+                theme::apply(&ctx, &self.settings.appearance);
+            }
+            store::save("settings.json", &self.settings);
+            self.saved = self.settings.clone();
+        }
+
         if self.overlay_on {
-            overlay::show(&ctx, &self.history, self.settings.preset, &firing);
+            overlay::show(&ctx, &self.history, &self.settings.appearance, &firing);
         }
     }
 

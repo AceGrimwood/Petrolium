@@ -21,9 +21,10 @@ impl History {
         self.0.back()
     }
 
-    /// Plot points `[t, value]` for one stat; samples where it is missing are skipped.
-    pub fn series(&self, f: impl Fn(&Snapshot) -> Option<f32>) -> Vec<[f64; 2]> {
-        self.0.iter().filter_map(|s| Some([s.t, f(s)? as f64])).collect()
+    /// Samples from the last `secs` seconds.
+    pub fn window(&self, secs: f64) -> impl Iterator<Item = &Snapshot> {
+        let from = self.latest().map_or(0.0, |s| s.t) - secs;
+        self.0.iter().filter(move |s| s.t >= from)
     }
 
     pub fn to_csv(&self) -> String {
@@ -40,5 +41,45 @@ impl History {
             );
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap(t: f64, temp: Option<f32>) -> Snapshot {
+        Snapshot { t, gpu_temp: temp, ..Default::default() }
+    }
+
+    #[test]
+    fn window_keeps_only_recent_samples() {
+        let mut h = History::default();
+        for t in 0..100 {
+            h.push(snap(t as f64, Some(50.0)));
+        }
+        assert_eq!(h.window(10.0).count(), 11);
+    }
+
+    #[test]
+    fn ring_buffer_caps_at_one_hour() {
+        let mut h = History::default();
+        for t in 0..(CAPACITY + 50) {
+            h.push(snap(t as f64, None));
+        }
+        assert_eq!(h.window(1e9).count(), CAPACITY);
+    }
+
+    #[test]
+    fn csv_has_header_and_blank_for_missing() {
+        let mut h = History::default();
+        h.push(snap(1.0, Some(61.5)));
+        h.push(snap(2.0, None));
+        let csv = h.to_csv();
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].starts_with("1,61.5,"));
+        assert!(lines[2].starts_with("2,,"));
+        assert_eq!(lines[0].split(',').count(), lines[1].split(',').count());
     }
 }

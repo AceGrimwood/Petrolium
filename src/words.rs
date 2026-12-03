@@ -1,34 +1,30 @@
-//! Numbers -> plain words and colors.
+//! Numbers -> plain words. Colors come from the user's theme via `Level`.
 
-use eframe::egui::Color32;
+use crate::theme::Level;
 
-pub const GOOD: Color32 = Color32::from_rgb(80, 200, 120);
-pub const WARN: Color32 = Color32::from_rgb(240, 190, 60);
-pub const BAD: Color32 = Color32::from_rgb(235, 90, 80);
-pub const DIM: Color32 = Color32::from_gray(140);
-
-pub fn gpu_temp(c: f32, throttling: bool) -> (&'static str, Color32) {
+pub fn gpu_temp(c: f32, throttling: bool) -> (&'static str, Level) {
     if throttling {
-        ("throttling", BAD)
+        ("throttling", Level::Bad)
     } else if c < 60.0 {
-        ("cool", GOOD)
+        ("cool", Level::Good)
     } else if c < 80.0 {
-        ("warm", WARN)
+        ("warm", Level::Warn)
     } else {
-        ("hot", BAD)
+        ("hot", Level::Bad)
     }
 }
 
-pub fn load(pct: f32) -> (&'static str, Color32) {
+pub fn load(pct: f32) -> (&'static str, Level) {
     if pct < 30.0 {
-        ("light", GOOD)
+        ("light", Level::Good)
     } else if pct < 80.0 {
-        ("busy", WARN)
+        ("busy", Level::Warn)
     } else {
-        ("maxed out", BAD)
+        ("maxed out", Level::Bad)
     }
 }
 
+/// `unit` may carry a leading space (" MHz"); `None` becomes "n/a".
 pub fn fmt(v: Option<f32>, unit: &str) -> String {
     match v {
         Some(v) => format!("{v:.0}{unit}"),

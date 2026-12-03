@@ -138,8 +138,9 @@ fn summarize(a: &Active, gpu: &str, pixels_per_point: f32) -> Run {
 }
 
 /// "+5%" / "-3%" against a previous value; empty if there is nothing to compare.
-fn delta(now: f32, before: Option<f32>) -> String {
+fn delta(now: f32, before: Option<f32>, same_scale: bool) -> String {
     match before {
+        Some(_) if !same_scale => " (different UI scale)".into(),
         Some(b) if b > 0.0 => format!(" ({:+.0}%)", (now / b - 1.0) * 100.0),
         _ => String::new(),
     }
@@ -168,7 +169,7 @@ pub fn show_runs(ui: &mut Ui, runs: &[Run]) {
         for (i, r) in runs.iter().enumerate().rev() {
             let prev = i.checked_sub(1).map(|j| &runs[j]);
             ui.label(age(r.unix_secs));
-            ui.label(format!("{:.0}{}", r.fps_avg, delta(r.fps_avg, prev.map(|p| p.fps_avg))));
+            ui.label(format!("{:.0}{}", r.fps_avg, delta(r.fps_avg, prev.map(|p| p.fps_avg), prev.is_none_or(|p| p.pixels_per_point == r.pixels_per_point))));
             ui.label(format!("{:.0}", r.fps_1pct_low));
             ui.label(format!("{:.0}", r.fps_min));
             ui.label(format!("{:.0}", r.fps_max));
@@ -178,4 +179,46 @@ pub fn show_runs(ui: &mut Ui, runs: &[Run]) {
             ui.end_row();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn active(frame_secs: Vec<f32>, throttle: &[bool]) -> Active {
+        let samples = throttle
+            .iter()
+            .map(|t| Snapshot { gpu_temp: Some(70.0), power_w: Some(50.0), throttle: t.then(|| "power cap".into()), ..Default::default() })
+            .collect();
+        Active { start: Instant::now(), last_frame: Instant::now(), frame_secs, samples }
+    }
+
+    #[test]
+    fn fps_stats_from_frame_times() {
+        // first frame ignored; 99 x 10 ms + 1 x 100 ms
+        let mut f = vec![5.0];
+        f.extend(std::iter::repeat(0.01).take(99));
+        f.push(0.1);
+        let r = summarize(&active(f, &[]), "gpu", 1.0);
+        assert!((r.fps_min - 10.0).abs() < 0.1);
+        assert!((r.fps_max - 100.0).abs() < 0.5);
+        assert!((r.fps_1pct_low - 10.0).abs() < 0.1);
+        assert!(r.fps_avg > 90.0 && r.fps_avg < 100.0);
+    }
+
+    #[test]
+    fn counts_throttle_episodes_not_samples() {
+        let r = summarize(&active(vec![0.0, 0.01, 0.01], &[false, true, true, false, true]), "gpu", 1.0);
+        assert_eq!(r.throttle_events, 2);
+        assert_eq!(r.temp_max, Some(70.0));
+        assert_eq!(r.power_avg, Some(50.0));
+    }
+
+    #[test]
+    fn delta_is_percent_and_refuses_mixed_scales() {
+        assert_eq!(delta(110.0, Some(100.0), true), " (+10%)");
+        assert_eq!(delta(90.0, Some(100.0), true), " (-10%)");
+        assert_eq!(delta(90.0, None, true), "");
+        assert!(delta(90.0, Some(100.0), false).contains("scale"));
+    }
 }
