@@ -19,7 +19,29 @@ Updates: click **Check for updates** in the top right of the app.
 - **Layout:** Overlay tab → **Open overlay editor** to drag, reorder, rename and recolor stats.
 - **Benchmark:** `Ctrl+Alt+B` starts and stops recording the game in front.
 
-Needs an NVIDIA GPU for GPU stats.
+GPU stats need an NVIDIA GPU on Windows. Everything else (CPU, RAM, graphs, overlay, alerts) works without one.
+
+## Other systems and graphics cards (experimental)
+
+Petrolium is built and tested on **Windows with an NVIDIA GPU only**. The code also contains theoretical support for other setups. It has never been run on them and **might not work**:
+
+| | Linux | macOS |
+|---|---|---|
+| App starts, CPU / RAM stats, graphs | should compile and run | should compile and run |
+| NVIDIA GPU (via NVML) | should work | not available |
+| AMD / Intel GPU | read from `/sys/class/drm` (amdgpu: usage, temp, clocks, VRAM, fan, power; Intel: little) | not available |
+| FPS, benchmark | no (needs Windows) | no (needs Windows) |
+| Game detection, hotkeys, start at sign-in, in-app updates | no | no |
+| Tray icon | no | should work |
+| See-through overlay | needs a compositing window manager; use **Always show** | untested |
+
+AMD and Intel GPUs on **Windows** are not supported yet (no GPU stats).
+
+Build on Linux needs OpenSSL development files (`libssl-dev` / `openssl-devel`) and `pkg-config`. Bug reports from these systems are welcome.
+
+## Fonts
+
+Appearance tab: pick any font installed on your system for the interface. Overlay editor: pick one for the overlay.
 
 ## Build from source
 

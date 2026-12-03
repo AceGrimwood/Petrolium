@@ -1,4 +1,5 @@
-//! JSON persistence under %APPDATA%\Petrolium.
+//! JSON persistence: %APPDATA%\Petrolium on Windows, ~/Library/Application Support/Petrolium on macOS,
+//! $XDG_CONFIG_HOME (or ~/.config)/Petrolium elsewhere.
 
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::PathBuf;
@@ -6,10 +7,15 @@ use std::path::PathBuf;
 fn dir() -> PathBuf {
     // Some launchers start programs with a thin environment: fall back step by step, never to the
     // working directory (which may be anywhere, even read-only).
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("AppData").join("Roaming")))
-        .or_else(|| std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from)))
+    let home = |sub: &[&str]| std::env::var_os("HOME").map(|h| sub.iter().fold(PathBuf::from(h), |p, s| p.join(s)));
+    let base = if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("AppData").join("Roaming")))
+    } else if cfg!(target_os = "macos") {
+        home(&["Library", "Application Support"])
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).or_else(|| home(&[".config"]))
+    }
+    .or_else(|| std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from)))
         .unwrap_or_else(|| PathBuf::from("."));
     base.join("Petrolium")
 }

@@ -106,7 +106,11 @@ pub fn show(ctx: &Context, o: &mut OverlayStyle, bad: Color32, content: &Content
                         ui.label("Background (opacity 0 = none, like Afterburner)");
                     });
                     ui.checkbox(&mut o.outline, "Dark outline around text");
-                    ui.checkbox(&mut o.mono, "Monospace font");
+                    ui.horizontal(|ui| {
+                        ui.label("Font:");
+                        crate::fonts::picker(ui, "overlay-font", &mut o.font);
+                    });
+                    ui.add_enabled(o.font.is_empty(), egui::Checkbox::new(&mut o.mono, "Monospace font"));
                     ui.checkbox(&mut o.show_units, "Units (°C, %, MB…)");
                     ui.checkbox(&mut o.grouped, "One line per group (GPU, MEM, CPU, RAM, FPS)");
                     ui.add(egui::Slider::new(&mut o.cores_per_line, 1..=16).text("CPU cores per line"));

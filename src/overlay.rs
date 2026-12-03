@@ -6,7 +6,7 @@ use crate::fps::Live;
 use crate::history::History;
 use crate::sensors::{Snapshot, Stat};
 use crate::theme::{Appearance, Level, OverlayStyle, color};
-use eframe::egui::{self, Color32, Context, FontFamily, FontId, Painter, Pos2, Rect, Stroke, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
+use eframe::egui::{self, Color32, Context, FontId, Painter, Pos2, Rect, Stroke, Vec2, ViewportBuilder, ViewportCommand, ViewportId};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
@@ -150,7 +150,7 @@ type Galley = std::sync::Arc<egui::Galley>;
 /// `draw_bg: false` leaves the background to the overlay window's backdrop (see `winapi::overlay_backdrop`).
 pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, scale: f32, bad: Color32, draw_bg: bool) -> Vec2 {
     let f = o.font_size * scale;
-    let family = if o.mono { FontFamily::Monospace } else { FontFamily::Proportional };
+    let family = crate::fonts::family(&o.font, o.mono);
     let big = FontId::new(f, family.clone());
     let small = FontId::new(f * 0.5, family.clone());
     let caption = FontId::new(f * 0.6, family);
@@ -332,6 +332,8 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
         .with_always_on_top()
         .with_mouse_passthrough(true)
         .with_taskbar(false)
+        // Windows uses a color key instead (see `winapi::prepare_overlay`).
+        .with_transparent(!cfg!(windows))
         .with_visible(false)
         .with_position(pos)
         .with_inner_size(size);
@@ -364,7 +366,7 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos.into()));
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
-            let used = paint(ui.painter(), ui.max_rect().min, o, &content, 1.0 / z, bad, false);
+            let used = paint(ui.painter(), ui.max_rect().min, o, &content, 1.0 / z, bad, !cfg!(windows));
             if (used - size).length() > 0.5 {
                 ui.ctx().data_mut(|d| d.insert_temp(size_key, used));
                 ui.ctx().request_repaint();
