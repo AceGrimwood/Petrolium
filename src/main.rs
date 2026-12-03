@@ -6,6 +6,8 @@ mod dashboard;
 mod editor;
 mod fonts;
 mod fps;
+#[cfg(windows)]
+mod gpu_pdh;
 mod gpu_sysfs;
 mod history;
 mod overlay;
@@ -102,7 +104,8 @@ struct App {
     fps: fps::Fps,
     /// The window in front (never Petrolium's own), refreshed a few times a second.
     fg: Option<winapi::Foreground>,
-    game_until: Instant,
+    /// Last game in front, kept a few seconds while it stays in front but blinks out of detection.
+    game_seen: Option<(u32, Instant)>,
     /// Programs with a window open, and when that list was read.
     open_programs: (Instant, Vec<String>),
     fg_checked: Instant,
@@ -139,6 +142,8 @@ struct App {
     updater: update::Updater,
     /// Sensor polling interval, shared with the sampler thread.
     poll: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// Process the sampler reads the game's own usage from; 0 = no game.
+    game_proc: std::sync::Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl App {
@@ -155,13 +160,16 @@ impl App {
         }
         settings.upgrade();
         let poll = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(settings.appearance.poll_ms));
-        let gpu_name = sensors::spawn(tx, poll.clone(), move || ctx.request_repaint()).unwrap_or_else(|| "No supported GPU found".into());
+        let game_proc = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let gpu_name = sensors::spawn(tx, poll.clone(), game_proc.clone(), move || ctx.request_repaint()).unwrap_or_else(|| "No supported GPU found".into());
         theme::apply(&cc.egui_ctx, &settings.appearance);
         let (htx, hotkeys) = std::sync::mpsc::channel();
         let hctx = cc.egui_ctx.clone();
         let fctx = cc.egui_ctx.clone();
         let fps = fps::Fps::start(move || fctx.request_repaint());
         let hotkey_error = winapi::spawn_hotkeys(htx, move || hctx.request_repaint()).err().unwrap_or_default();
+        let wctx = cc.egui_ctx.clone();
+        winapi::watch_foreground(move || wctx.request_repaint());
         Self {
             rx,
             gpu_name,
@@ -173,7 +181,7 @@ impl App {
             settings,
             fps,
             fg: None,
-            game_until: Instant::now(),
+            game_seen: None,
             open_programs: (Instant::now() - Duration::from_secs(10), Vec::new()),
             fg_checked: Instant::now() - Duration::from_secs(1),
             names: HashMap::new(),
@@ -197,6 +205,7 @@ impl App {
             note: String::new(),
             updater: Default::default(),
             poll,
+            game_proc,
         }
     }
 
@@ -220,7 +229,7 @@ impl App {
 
     /// Looks at the foreground window at most 4 times a second.
     fn refresh_foreground(&mut self) {
-        if self.fg_checked.elapsed() < Duration::from_millis(250) {
+        if !winapi::foreground_changed() && self.fg_checked.elapsed() < Duration::from_millis(250) {
             return;
         }
         self.fg_checked = Instant::now();
@@ -242,11 +251,22 @@ impl App {
 
     /// A game that blinks out of detection for a moment (loading screen, a stalled frame, a focus
     /// flicker) keeps the overlay for a few seconds instead of making it vanish and reappear.
+    /// Another program coming to the front hides it at once.
     fn overlay_visible(&mut self) -> bool {
-        if self.game_pid().is_some() {
-            self.game_until = Instant::now() + Duration::from_secs(4);
+        let front = self.fg.as_ref().map(|f| f.pid);
+        match self.game_pid() {
+            Some(pid) => self.game_seen = Some((pid, Instant::now() + Duration::from_secs(4))),
+            None => {
+                if self.game_seen.is_some_and(|(pid, until)| Some(pid) != front || Instant::now() >= until) {
+                    self.game_seen = None;
+                }
+            }
         }
-        self.settings.overlay_enabled && (self.settings.always_show || Instant::now() < self.game_until)
+        let for_game = self.game_seen.map(|(pid, _)| pid);
+        let visible = self.settings.overlay_enabled && (self.settings.always_show || for_game.is_some());
+        let hook_target = if visible && !self.settings.always_show { for_game.unwrap_or(0) } else { 0 };
+        winapi::OVERLAY_FOR.store(hook_target, std::sync::atomic::Ordering::Relaxed);
+        visible
     }
 
     /// Ctrl+Alt+B: start recording the game in front, or stop and save the result.
@@ -338,9 +358,10 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
         let visible = !self.editor_open && self.overlay_visible();
+        self.game_proc.store(self.game_seen.map_or(0, |(p, _)| p), std::sync::atomic::Ordering::Relaxed);
         let frame = overlay::Frame {
             visible,
-            game_rect: pid.and(self.fg.as_ref()).map(|f| f.rect),
+            game_rect: self.game_seen.and(self.fg.as_ref()).map(|f| f.rect),
             live,
             frame_times: &frame_times,
             recording_secs: self.fps.recording().map(|r| r.1),

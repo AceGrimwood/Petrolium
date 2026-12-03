@@ -2,7 +2,7 @@
 
 # Petrolium
 
-GPU/CPU monitor and in-game overlay for Windows. Read-only replacement for MSI Afterburner's monitoring: no overclocking.
+Rust-based GPU/CPU monitor and in-game overlay for Windows. Read-only replacement for MSI Afterburner's monitoring: no overclocking.
 
 100% Vibecoded, but somehow it does the job better than Afterburner in terms of usability. It's my first Public repo, please be gentle.
 
@@ -24,11 +24,12 @@ The macOS, Debian and Arch packages are new and untested on real machines. Bug r
 ## First run
 
 - **FPS:** Overlay tab → **Add me to Performance Log Users** (one admin prompt), then sign out and back in.
-- **Overlay:** shows over games automatically. `Ctrl+Alt+O` toggles it.
+- **Overlay:** shows over fullscreen games automatically. Windowed game? Overlay tab → **Add an open window as a game**. `Ctrl+Alt+O` toggles it.
+- **Game vs system:** the *Game CPU / RAM / GPU / VRAM* stats show what the game in front uses, next to the whole system's numbers.
 - **Layout:** Overlay tab → **Open overlay editor** to drag, reorder, rename and recolor stats.
 - **Benchmark:** `Ctrl+Alt+B` starts and stops recording the game in front.
 
-GPU stats need an NVIDIA GPU on Windows. Everything else (CPU, RAM, graphs, overlay, alerts) works without one.
+Full GPU stats need an NVIDIA GPU. AMD and Intel GPUs on Windows show usage and VRAM only (no temperature, clocks, fan or power yet).
 
 ## Other systems and graphics cards (experimental)
 
@@ -40,11 +41,14 @@ Petrolium is built and tested on **Windows with an NVIDIA GPU only**. The code a
 | NVIDIA GPU (via NVML) | should work | not available |
 | AMD / Intel GPU | read from `/sys/class/drm` (amdgpu: usage, temp, clocks, VRAM, fan, power; Intel: little) | not available |
 | FPS, benchmark | no (needs Windows) | no (needs Windows) |
-| Game detection, hotkeys, start at sign-in, in-app updates | no | no |
+| Game detection | X11 and XWayland games (not native Wayland) | games you add to the list |
+| Hotkeys, start at sign-in | X11 | should work |
+| Game CPU / RAM / GPU / VRAM | CPU, RAM; GPU and VRAM on amdgpu, Intel (Linux 5.19+) and NVIDIA | CPU, RAM |
+| In-app updates | no | no |
 | Tray icon | no | should work |
 | See-through overlay | needs a compositing window manager; use **Always show** | untested |
 
-AMD and Intel GPUs on **Windows** are not supported yet (no GPU stats).
+There is no FPS counter on Linux or macOS: neither system lets another program see a game's frames without hooking into the game.
 
 Build on Linux needs OpenSSL development files (`libssl-dev` / `openssl-devel`) and `pkg-config`. Bug reports from these systems are welcome.
 

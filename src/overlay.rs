@@ -55,6 +55,10 @@ pub fn short(s: Stat) -> &'static str {
         Stat::Fps => "FPS",
         Stat::FrameTime => "Frame time",
         Stat::Fps1Low => "1% low",
+        Stat::GameCpu => "Game CPU",
+        Stat::GameRam => "Game RAM",
+        Stat::GameGpu => "Game GPU",
+        Stat::GameVram => "Game VRAM",
     }
 }
 
@@ -357,7 +361,9 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
         });
         let shown_key = egui::Id::new("overlay-shown");
         let want_shown = fr.visible && ready;
-        if ctx.data(|d| d.get_temp::<bool>(shown_key)) != Some(want_shown) {
+        // The real window state wins: the foreground hook may have hidden it behind our back.
+        let shown = crate::winapi::window_visible(TITLE).or(ctx.data(|d| d.get_temp::<bool>(shown_key)));
+        if shown != Some(want_shown) {
             ctx.data_mut(|d| d.insert_temp(shown_key, want_shown));
             ctx.send_viewport_cmd(ViewportCommand::Visible(want_shown));
         }

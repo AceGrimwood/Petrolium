@@ -34,7 +34,7 @@ impl Tray {
         let editor = MenuItem::new("Overlay editor…", true, None);
         let overlay = CheckMenuItem::new("Show overlay over games (Ctrl+Alt+O)", true, false, None);
         let always_show = CheckMenuItem::new("Always show overlay, not only in games", true, false, None);
-        let autostart = CheckMenuItem::new("Start with Windows", true, false, None);
+        let autostart = CheckMenuItem::new(if cfg!(windows) { "Start with Windows" } else { "Start at login" }, true, false, None);
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
         menu.append_items(&[&open, &editor, &PredefinedMenuItem::separator(), &overlay, &always_show, &autostart, &PredefinedMenuItem::separator(), &quit])

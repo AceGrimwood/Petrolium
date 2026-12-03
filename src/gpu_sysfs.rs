@@ -61,9 +61,67 @@ impl SysfsGpu {
     }
 }
 
+/// What one process uses of the GPU, from the kernel's per-client DRM counters (amdgpu, i915,
+/// xe; Linux 5.19+): total busy nanoseconds of its render engine, and video memory in bytes.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn client_usage(pid: u32) -> Option<(u64, Option<u64>)> {
+    let mut seen = std::collections::HashSet::new();
+    let (mut busy, mut vram, mut any) = (0u64, None::<u64>, false);
+    for e in std::fs::read_dir(format!("/proc/{pid}/fdinfo")).ok()?.flatten() {
+        let Ok(text) = std::fs::read_to_string(e.path()) else { continue };
+        let (b, v, client) = parse_fdinfo(&text);
+        // Several open files can share one client: count each once.
+        if client.is_none_or(|c| !seen.insert(c)) {
+            continue;
+        }
+        any = true;
+        busy += b;
+        if let Some(v) = v {
+            vram = Some(vram.unwrap_or(0) + v);
+        }
+    }
+    any.then_some((busy, vram))
+}
+
+/// (render engine busy ns, VRAM bytes, client id) from one fdinfo file.
+fn parse_fdinfo(text: &str) -> (u64, Option<u64>, Option<u64>) {
+    let (mut busy, mut vram, mut client) = (0, None, None);
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once(':') else { continue };
+        let mut words = v.split_whitespace();
+        let num = words.next().and_then(|n| n.parse::<u64>().ok());
+        let unit = match words.next() {
+            Some("KiB") => 1024,
+            Some("MiB") => 1048576,
+            _ => 1,
+        };
+        match k.trim() {
+            "drm-client-id" => client = num,
+            "drm-engine-gfx" | "drm-engine-render" | "drm-engine-rcs" => busy += num.unwrap_or(0),
+            "drm-memory-vram" | "drm-resident-vram0" => vram = num.map(|n| n * unit),
+            _ => {}
+        }
+    }
+    (busy, vram, client)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_drm_client_counters() {
+        let t = "pos:	0
+drm-driver:	amdgpu
+drm-client-id:	42
+drm-memory-vram:	2048 KiB
+drm-engine-gfx:	123456 ns
+";
+        assert_eq!(parse_fdinfo(t), (123456, Some(2048 * 1024), Some(42)));
+        assert_eq!(parse_fdinfo("pos:	0
+flags:	02
+"), (0, None, None));
+    }
 
     #[test]
     fn reads_numbers_with_trailing_newline_and_ignores_junk() {

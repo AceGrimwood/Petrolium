@@ -343,6 +343,79 @@ pub fn spawn_hotkeys(tx: Sender<Hotkey>, on_press: impl Fn() + Send + 'static) -
     }
 }
 
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn SetWinEventHook(min: u32, max: u32, module: isize, cb: unsafe extern "system" fn(isize, u32, isize, i32, i32, u32, u32), pid: u32, thread: u32, flags: u32) -> isize;
+}
+
+/// Set by the hook when the window in front changes, moves or un-minimizes; read by `foreground_changed`.
+static FG_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// Process the overlay is shown for; 0 = none, or "always show" (then the hook leaves it alone).
+pub static OVERLAY_FOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static FG_WAKE: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+const OVERLAY_TITLE: &str = "Petrolium overlay";
+
+unsafe extern "system" fn on_win_event(_hook: isize, event: u32, hwnd: isize, object: i32, _child: i32, _thread: u32, _time: u32) {
+    const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
+    const EVENT_OBJECT_LOCATIONCHANGE: u32 = 0x800B;
+    unsafe {
+        let front = GetForegroundWindow();
+        if event == EVENT_OBJECT_LOCATIONCHANGE && (object != 0 || hwnd != front) {
+            return; // the caret, the cursor, or a window not in front
+        }
+        if event == EVENT_SYSTEM_FOREGROUND {
+            // Hide at once, on this thread: waiting for the UI's next frame shows the overlay
+            // over the program switched to for a moment.
+            let game = OVERLAY_FOR.load(std::sync::atomic::Ordering::Relaxed);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(front, &mut pid);
+            if game != 0 && pid != game && pid != std::process::id() {
+                let o = FindWindowW(std::ptr::null(), wide(OVERLAY_TITLE).as_ptr());
+                if o != 0 {
+                    ShowWindow(o, 0);
+                }
+                let b = BACKDROP.lock().map(|b| b.0).unwrap_or(0);
+                if b != 0 {
+                    ShowWindow(b, 0);
+                }
+            }
+        }
+    }
+    FG_DIRTY.store(true, std::sync::atomic::Ordering::Relaxed);
+    if let Some(w) = FG_WAKE.get() {
+        w();
+    }
+}
+
+/// Calls `wake` the moment another window comes to the front, or the one in front moves, so the
+/// overlay follows a game without polling delay.
+pub fn watch_foreground(wake: impl Fn() + Send + Sync + 'static) {
+    if FG_WAKE.set(Box::new(wake)).is_err() {
+        return;
+    }
+    std::thread::spawn(|| unsafe {
+        // Out of context: the callback runs here, nothing is loaded into other programs.
+        for (min, max) in [(0x0003, 0x0003), (0x0016, 0x0017), (0x800B, 0x800B)] {
+            SetWinEventHook(min, max, 0, on_win_event, 0, 0, 0);
+        }
+        let mut msg = Msg { hwnd: 0, message: 0, wparam: 0, lparam: 0, time: 0, pt: [0; 2], private: 0 };
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 {}
+    });
+}
+
+/// True once after each change `watch_foreground` saw (and at start).
+pub fn foreground_changed() -> bool {
+    FG_DIRTY.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether the window titled `title` is shown; `None` if it does not exist.
+pub fn window_visible(title: &str) -> Option<bool> {
+    unsafe {
+        let h = FindWindowW(std::ptr::null(), wide(title).as_ptr());
+        (h != 0).then(|| IsWindowVisible(h) != 0)
+    }
+}
+
 /// The window in front and the program it belongs to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Foreground {

@@ -169,9 +169,7 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
         ui.checkbox(e.enabled, "Show the overlay over games (Ctrl+Alt+O)");
         ui.checkbox(e.always_show, "Always show it, also when no game is in front");
         ui.checkbox(e.busy_windows, "Guess windowed games too: any program drawing 24+ FPS, except browsers and media apps (off: only fullscreen games and your list)");
-        if cfg!(windows) {
-            ui.checkbox(e.autostart, "Start Petrolium with Windows (hidden in the tray)");
-        }
+        ui.checkbox(e.autostart, if cfg!(windows) { "Start Petrolium with Windows (hidden in the tray)" } else { "Start Petrolium when you sign in" });
         ui.label("A game is a program drawing frames that fills its screen, or one on your list below (Profiles). The overlay sits in its top-left corner.");
         ui.label("Works over windowed and borderless games, not exclusive fullscreen.");
         ui.label("Hotkeys: Ctrl+Alt+O on/off. Ctrl+Alt+P cycles Auto, Default, then each profile. Ctrl+Alt+B records a benchmark of the game.");
