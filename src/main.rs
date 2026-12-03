@@ -121,6 +121,8 @@ struct App {
     hide_on_start: bool,
     /// The user asked to try FPS capture again.
     restart_fps: bool,
+    /// When FPS capture was last (re)started.
+    fps_started: Instant,
     /// Alert messages for the current sample.
     firing: Vec<String>,
     tray: Option<tray::Tray>,
@@ -192,6 +194,7 @@ impl App {
             autostart_applied: winapi::autostart_enabled(),
             hide_on_start: std::env::args().any(|a| a == "--background"),
             restart_fps: false,
+            fps_started: Instant::now(),
             firing: Vec::new(),
             tray,
             quitting: false,
@@ -238,7 +241,7 @@ impl App {
         self.fg_checked = Instant::now();
         let fg = winapi::foreground().filter(|f| f.pid != std::process::id());
         if fg.as_ref().map(|f| f.pid) != self.fg.as_ref().map(|f| f.pid) {
-            self.front_since = Instant::now();
+            self.front_since = self.fg_checked;
         }
         if let Some(exe) = fg.as_ref().and_then(|f| f.exe.clone()) {
             self.game = Some(exe);
@@ -249,7 +252,8 @@ impl App {
     /// The process of the game in front, if a game is in front.
     fn game_pid(&self) -> Option<u32> {
         let f = self.fg.as_ref()?;
-        let capturing = self.fps.status() == fps::Status::Running;
+        // A stalled trace says nothing about the game: then judge it as if capture were off.
+        let capturing = self.fps.status() == fps::Status::Running && !self.fps.stalled();
         let rendering = capturing.then(|| self.fps.rendering().contains(&f.pid));
         let busy = capturing && self.settings.busy_windows && self.fps.live(f.pid).is_some_and(|l| l.fps >= MIN_GAME_FPS);
         profiles::game_in_front(&self.settings.profiles, f.exe.as_deref(), f.covers_monitor, rendering, busy).then_some(f.pid)
@@ -441,7 +445,13 @@ impl eframe::App for App {
         }
         self.firing = self.history.latest().map(|s| self.settings.alerts.firing(s)).unwrap_or_default();
 
+        // A fullscreen program in front draws frames: none arriving means the trace stalled.
+        let expect_frames = self.fg.as_ref().is_some_and(|f| f.covers_monitor);
+        if expect_frames && self.fps.stalled() && self.fps_started.elapsed() > Duration::from_secs(20) {
+            self.restart_fps = true;
+        }
         if std::mem::take(&mut self.restart_fps) {
+            self.fps_started = Instant::now();
             let c = ctx.clone();
             self.fps = fps::Fps::start(move || c.request_repaint());
         }

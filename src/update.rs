@@ -210,7 +210,8 @@ fn apply(kind: Kind, path: &Path) -> Result<(), String> {
             .spawn()
             .map(|_| ())
             .map_err(|e| format!("could not start the installer: {e}")),
-        Kind::Deb => system_install("apt-get", &["install", "-y", "--allow-downgrades"]),
+        // Software centers (packagekitd) often hold the package lock for a while: wait for it.
+        Kind::Deb => system_install("apt-get", &["-o", "DPkg::Lock::Timeout=300", "install", "-y", "--allow-downgrades"]),
         Kind::Arch => system_install("pacman", &["-U", "--noconfirm"]),
         Kind::MacDmg => {
             // After this app quits: mount the image, replace the bundle, unmount, start it again.

@@ -57,6 +57,8 @@ struct Shared {
     status: Status,
     procs: HashMap<u32, Proc>,
     recording: Option<Recording>,
+    /// When the last frame of any program arrived (or capture started).
+    last_frame: Instant,
 }
 
 pub struct Fps {
@@ -137,7 +139,7 @@ fn launch() -> Result<Child, String> {
 impl Fps {
     /// Starts capturing every process. `on_change` is called when frames or status arrive.
     pub fn start(on_change: impl Fn() + Send + Sync + 'static) -> Fps {
-        let shared = Arc::new(Mutex::new(Shared { status: Status::Starting, procs: HashMap::new(), recording: None }));
+        let shared = Arc::new(Mutex::new(Shared { status: Status::Starting, procs: HashMap::new(), recording: None, last_frame: Instant::now() }));
         let fail = |shared: &Arc<Mutex<Shared>>, msg: String| shared.lock().unwrap().status = Status::Failed(msg);
         let mut child = match launch() {
             Ok(c) => c,
@@ -174,6 +176,7 @@ impl Fps {
                     let Some((pid, ms)) = c.parse(&line) else { continue };
                     let now = Instant::now();
                     let mut sh = shared.lock().unwrap();
+                    sh.last_frame = now;
                     if let Some(r) = sh.recording.as_mut().filter(|r| r.pid == pid) {
                         r.frames_ms.push(ms);
                     }
@@ -203,6 +206,14 @@ impl Fps {
             });
         }
         Fps { shared, child: Some(child) }
+    }
+
+    /// Running, but no program's frames for a while. Windows itself (dwm) draws whenever anything
+    /// on screen changes, so this means the trace has stopped delivering events (Windows drops
+    /// them when its trace buffers overflow), and capture should be restarted.
+    pub fn stalled(&self) -> bool {
+        let sh = self.shared.lock().unwrap();
+        sh.status == Status::Running && sh.last_frame.elapsed() > Duration::from_secs(5)
     }
 
     pub fn status(&self) -> Status {
@@ -269,5 +280,20 @@ mod tests {
     fn older_frametime_column_also_works() {
         let c = Columns::from_header("Application,ProcessID,FrameTime").unwrap();
         assert_eq!(c.parse("<unknown>,77,8.3"), Some((77, 8.3)));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod live_tests {
+    /// Needs a game drawing frames: `cargo test -- --ignored live_fps --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_fps() {
+        let f = super::Fps::start(|| {});
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        println!("status {:?}", f.status());
+        for pid in f.rendering() {
+            println!("{pid} {:?} {}", f.live(pid), crate::winapi::exe_name(pid).unwrap_or_default());
+        }
     }
 }
