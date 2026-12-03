@@ -1,7 +1,7 @@
 # uff
 [package]
 name = "petrolium"
-version = "0.1.22"
+version = "0.1.23"
 edition = "2024"
 repository = "https://github.com/AceGrimwood/Petrolium"
 

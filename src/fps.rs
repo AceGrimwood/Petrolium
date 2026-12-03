@@ -1,6 +1,6 @@
 //! Frame rate of any game, read from what the system (or a frame-rate tool) already records:
-//! - Windows: Intel PresentMon (MIT, bundled) reads the present events Windows logs (ETW). No
-//!   injection, so anti-cheat has nothing to object to. Windows only lets admins or members of
+//! - Windows: Intel PresentMon (MIT, bundled) reads the present events Windows logs (ETW). Nothing
+//!   touches the game, so anti-cheat has nothing to object to. Windows only lets admins or members of
 //!   "Performance Log Users" read those events.
 //! - Linux: MangoHud's log. The package turns MangoHud on for Vulkan games, with its own HUD
 //!   hidden and logging to `/tmp/petrolium` (see `packaging/linux`).
@@ -148,7 +148,7 @@ fn start_source(shared: &Arc<Mutex<Shared>>, wake: Wake, stop: &Arc<AtomicBool>)
 /// What the FPS section says about where frame rates come from, and what a game needs.
 pub fn source_help() -> &'static str {
     if cfg!(windows) {
-        "Frame rates come from Windows' own present events: nothing is injected into games."
+        "Frame rates come from Windows' own present events."
     } else if cfg!(target_os = "linux") {
         "Frame rates come from MangoHud's log (its own HUD stays hidden). Petrolium's package turns MangoHud on for Vulkan games, which covers Proton and most native games, after you sign out and back in once. OpenGL games need the Steam launch option: mangohud %command%"
     } else if cfg!(target_os = "macos") {

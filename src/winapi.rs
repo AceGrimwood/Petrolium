@@ -1,5 +1,5 @@
 //! The two Windows calls we need, declared directly: global hotkeys and the foreground program.
-//! Neither needs admin rights, a driver or injection.
+//! Neither needs admin rights or a driver.
 
 use std::sync::mpsc::Sender;
 

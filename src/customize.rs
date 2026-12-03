@@ -98,10 +98,6 @@ pub struct OverlayEdit<'a> {
     pub autostart: &'a mut bool,
     /// Programs the overlay appears over.
     pub games: &'a mut Vec<String>,
-    /// Games RivaTuner draws the overlay into, instead of Petrolium's window.
-    pub rtss_games: &'a mut Vec<String>,
-    /// RivaTuner's state, for display.
-    pub rtss_state: crate::rtss::State,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
     pub editing: &'a mut usize,
@@ -177,36 +173,11 @@ fn fps_section(ui: &mut Ui, a: &Appearance, e: &mut OverlayEdit) {
                     if !crate::profiles::is_game(e.games, e.profiles, Some(exe)) && ui.button("Add as game").clicked() {
                         e.games.push(exe.clone());
                     }
-                    rtss_toggle(ui, e.games, e.rtss_games, exe);
                     ui.end_row();
                 }
             });
         });
     });
-}
-
-/// "Inject RTSS" for one program: RivaTuner draws its overlay inside the game (works in
-/// exclusive fullscreen). Turning it on also puts the program on the games list.
-fn rtss_toggle(ui: &mut Ui, games: &mut Vec<String>, rtss_games: &mut Vec<String>, exe: &str) {
-    if !cfg!(windows) {
-        return;
-    }
-    let on = rtss_games.iter().any(|g| g.eq_ignore_ascii_case(exe));
-    let tip = "RivaTuner Statistics Server draws the overlay inside this game, also in exclusive fullscreen. Needs RivaTuner (free, guru3d.com); Petrolium starts it (admin prompt) when the game comes up.";
-    if ui.selectable_label(on, "Inject RTSS").on_hover_text(tip).clicked() {
-        if on {
-            rtss_games.retain(|g| !g.eq_ignore_ascii_case(exe));
-        } else {
-            rtss_games.push(exe.to_string());
-            if !games.iter().any(|g| g.eq_ignore_ascii_case(exe)) {
-                games.push(exe.to_string());
-            }
-            // Running before the game starts drawing is what lets RivaTuner hook it.
-            if crate::rtss::installed() && !crate::rtss::running() {
-                std::thread::spawn(|| crate::rtss::start(true));
-            }
-        }
-    }
 }
 
 pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
@@ -216,7 +187,7 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
         ui.checkbox(e.busy_windows, "Guess windowed games too: any program drawing 24+ FPS, except browsers and media apps (off: only fullscreen games and your list)");
         ui.checkbox(e.autostart, if cfg!(windows) { "Start Petrolium with Windows (hidden in the tray)" } else { "Start Petrolium when you sign in" });
         ui.label("A game is a program drawing frames that fills its screen, or one on your Games list below. The overlay sits in its top-left corner.");
-        ui.label("Works over windowed and borderless games, not exclusive fullscreen.");
+        ui.colored_label(a.level(Level::Warn), "Exclusive fullscreen is not supported: the overlay shows over windowed and borderless games only. Set the game to borderless (often called \"fullscreen windowed\").");
         ui.label("Hotkeys: Ctrl+Alt+O on/off. Ctrl+Alt+P cycles Auto, Default, then each profile. Ctrl+Alt+B records a benchmark of the game.");
         if !e.hotkey_error.is_empty() {
             ui.colored_label(a.level(Level::Bad), e.hotkey_error);
@@ -248,7 +219,6 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
         egui::Grid::new("games").striped(true).show(ui, |ui| {
             for (i, g) in games.iter().enumerate() {
                 ui.label(g);
-                rtss_toggle(ui, e.games, e.rtss_games, g);
                 if ui.small_button("Remove").clicked() {
                     remove = Some(i);
                 }
@@ -256,27 +226,7 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
             }
         });
         if let Some(i) = remove {
-            let g = e.games.remove(i);
-            e.rtss_games.retain(|r| !r.eq_ignore_ascii_case(&g));
-        }
-        if !e.rtss_games.is_empty() {
-            use crate::rtss::State;
-            ui.horizontal_wrapped(|ui| match e.rtss_state {
-                State::NotInstalled => {
-                    ui.colored_label(a.level(Level::Warn), "Inject RTSS needs RivaTuner Statistics Server (free). Until it is installed, Petrolium's own overlay is used.");
-                    if ui.button("Get RivaTuner").clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(crate::rtss::DOWNLOAD));
-                    }
-                }
-                State::NeedsSetup => {
-                    ui.colored_label(a.level(Level::Warn), "RivaTuner needs admin rights to start. Set up once, then Petrolium starts it with no prompts, like Afterburner.");
-                    if ui.button("Set up RivaTuner").clicked() {
-                        std::thread::spawn(|| crate::rtss::start(true));
-                    }
-                }
-                State::Ready => _ = ui.label("RivaTuner starts with Petrolium (no prompt). Start it before the game, or restart the game once."),
-                State::Running => _ = ui.label("RivaTuner is running. Games started before it need one restart to get the overlay."),
-            });
+            e.games.remove(i);
         }
         ui.add_space(8.0);
 
