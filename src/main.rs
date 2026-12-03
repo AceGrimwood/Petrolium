@@ -12,6 +12,7 @@ mod gpu_sysfs;
 mod history;
 mod overlay;
 mod profiles;
+mod rtss;
 mod sensors;
 mod store;
 mod theme;
@@ -41,6 +42,8 @@ struct Settings {
     alerts: alerts::Alerts,
     /// Programs the overlay appears over, by file name (e.g. `javaw.exe`), in the default style.
     games: Vec<String>,
+    /// Games RivaTuner draws the overlay into ("Inject RTSS").
+    rtss_games: Vec<String>,
     /// Programs with their own overlay style.
     profiles: Vec<profiles::Profile>,
     /// Master switch (Ctrl+Alt+O): the overlay appears over games.
@@ -89,7 +92,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { appearance: Default::default(), alerts: Default::default(), games: Vec::new(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, overlay_version: OVERLAY_VERSION }
+        Self { appearance: Default::default(), alerts: Default::default(), games: Vec::new(), rtss_games: Vec::new(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, overlay_version: OVERLAY_VERSION }
     }
 }
 
@@ -160,6 +163,8 @@ struct App {
     poll: std::sync::Arc<std::sync::atomic::AtomicU32>,
     /// Process the sampler reads the game's own usage from; 0 = no game.
     game_proc: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// RivaTuner: text last written, whether RTSS took it, when, and whether we tried starting it.
+    rtss: (String, bool, Instant, bool),
 }
 
 impl App {
@@ -226,6 +231,7 @@ impl App {
             updater: Default::default(),
             poll,
             game_proc,
+            rtss: (String::new(), false, Instant::now(), false),
         }
     }
 
@@ -342,6 +348,7 @@ impl App {
                     // hidden in the tray). Nothing else needs ending: save and leave; PresentMon
                     // ends with us (kill_with_us).
                     store::save("settings.json", &self.settings);
+                    rtss::release();
                     std::process::exit(0);
                 }
             }
@@ -390,7 +397,12 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(250));
         }
         let visible = !self.editor_open && self.overlay_visible();
-        let hook_game = if self.settings.overlay_enabled && !self.settings.always_show && !self.editor_open { self.game_seen.map_or(0, |(p, _)| p) } else { 0 };
+        // A game set to "Inject RTSS" gets the overlay from RivaTuner, not our window.
+        let seen = self.game_seen.map(|(p, _)| p);
+        let rtss_game = seen.and_then(|p| self.exe(p)).is_some_and(|e| self.settings.rtss_games.iter().any(|g| g.eq_ignore_ascii_case(&e)));
+        let in_rtss = self.feed_rtss(&style, visible && rtss_game, live, &frame_times);
+        let visible = visible && !in_rtss;
+        let hook_game = if self.settings.overlay_enabled && !self.settings.always_show && !self.editor_open && !rtss_game { seen.unwrap_or(0) } else { 0 };
         winapi::OVERLAY_FOR.store(hook_game, std::sync::atomic::Ordering::Relaxed);
         self.game_proc.store(self.game_in_front().unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         let frame = overlay::Frame {
@@ -406,6 +418,32 @@ impl App {
             // Live values while shown; otherwise keep watching for a game coming to the front.
             ctx.request_repaint_after(Duration::from_millis(250));
         }
+    }
+
+    /// Writes the overlay into RivaTuner while `want`; true while RivaTuner shows it, so our
+    /// window stays hidden. RivaTuner not running: started once (admin prompt), and until it
+    /// runs our window is used.
+    fn feed_rtss(&mut self, style: &theme::OverlayStyle, want: bool, live: Option<fps::Live>, frame_times: &[f32]) -> bool {
+        if !want {
+            if std::mem::take(&mut self.rtss.1) {
+                rtss::release();
+                self.rtss.0.clear();
+            }
+            return false;
+        }
+        if !rtss::running() && !std::mem::replace(&mut self.rtss.3, true) {
+            rtss::start();
+        }
+        let snap = self.history.latest().cloned().unwrap_or_default();
+        let content = overlay::Content { snap: &snap, history: None, live, frame_times, recording_secs: self.fps.recording().map(|r| r.1), clock: style.show_clock.then(overlay::clock), alerts: &self.firing };
+        let text = rtss::text(style, &content);
+        // Unchanged text is rewritten now and then, so a restarted RivaTuner gets it back.
+        if text != self.rtss.0 || self.rtss.2.elapsed() > Duration::from_secs(1) {
+            self.rtss.1 = rtss::update(&text);
+            self.rtss.2 = Instant::now();
+            self.rtss.0 = text;
+        }
+        self.rtss.1
     }
 
     /// Check for a newer GitHub release, then download, verify and install it.
@@ -543,6 +581,15 @@ impl eframe::App for App {
         if self.tab == Tab::Overlay && self.open_programs.0.elapsed() > std::time::Duration::from_secs(2) {
             self.open_programs = (std::time::Instant::now(), winapi::open_programs());
         }
+        let rtss_status = if self.tab != Tab::Overlay || self.settings.rtss_games.is_empty() {
+            String::new()
+        } else if !rtss::installed() {
+            "RivaTuner Statistics Server is not installed: get it free from guru3d.com. Until then Petrolium's own overlay is used.".to_string()
+        } else if !rtss::running() {
+            "RivaTuner is not running yet: Petrolium starts it (admin prompt) when an RTSS game comes up. Turn on its \"Start with Windows\" to skip the prompt.".to_string()
+        } else {
+            String::new()
+        };
         let rendering: Vec<(u32, String, f32)> = if self.tab == Tab::Overlay {
             let mut v: Vec<_> = self.fps.rendering().into_iter().filter_map(|pid| Some((pid, self.exe(pid)?, self.fps.live(pid)?.fps))).collect();
             v.sort_by(|a, b| b.2.total_cmp(&a.2));
@@ -564,6 +611,8 @@ impl eframe::App for App {
                     open_programs: &self.open_programs.1,
                     autostart: &mut self.autostart,
                     games: &mut self.settings.games,
+                    rtss_games: &mut self.settings.rtss_games,
+                    rtss_status: &rtss_status,
                     profiles: &mut self.settings.profiles,
                     editing: &mut self.editing_style,
                     active: &active,
@@ -653,6 +702,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         store::save("settings.json", &self.settings);
+        rtss::release();
     }
 }
 

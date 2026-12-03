@@ -98,6 +98,10 @@ pub struct OverlayEdit<'a> {
     pub autostart: &'a mut bool,
     /// Programs the overlay appears over.
     pub games: &'a mut Vec<String>,
+    /// Games RivaTuner draws the overlay into, instead of Petrolium's window.
+    pub rtss_games: &'a mut Vec<String>,
+    /// RivaTuner's state, for display.
+    pub rtss_status: &'a str,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
     pub editing: &'a mut usize,
@@ -159,18 +163,45 @@ fn fps_section(ui: &mut Ui, a: &Appearance, e: &mut OverlayEdit) {
     if !e.note.is_empty() {
         ui.label(e.note.as_str());
     }
-    if !e.rendering.is_empty() {
-        ui.label("Programs drawing frames now (fullscreen ones count as games automatically; add windowed games):");
-        egui::Grid::new("rendering").striped(true).show(ui, |ui| {
-            for (_, exe, fps) in e.rendering {
-                ui.label(exe);
-                ui.label(format!("{fps:.0} FPS"));
-                if !crate::profiles::is_game(e.games, e.profiles, Some(exe)) && ui.button("Add as game").clicked() {
-                    e.games.push(exe.clone());
-                }
-                ui.end_row();
+    ui.label("Programs drawing frames now (fullscreen ones count as games automatically; add windowed games):");
+    // Fixed height, so the tab does not jump as programs come and go.
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("rendering").auto_shrink([false, false]).max_height(120.0).show(ui, |ui| {
+            if e.rendering.is_empty() {
+                ui.weak("None right now.");
             }
+            egui::Grid::new("rendering").striped(true).show(ui, |ui| {
+                for (_, exe, fps) in e.rendering {
+                    ui.label(exe);
+                    ui.label(format!("{fps:.0} FPS"));
+                    if !crate::profiles::is_game(e.games, e.profiles, Some(exe)) && ui.button("Add as game").clicked() {
+                        e.games.push(exe.clone());
+                    }
+                    rtss_toggle(ui, e.games, e.rtss_games, exe);
+                    ui.end_row();
+                }
+            });
         });
+    });
+}
+
+/// "Inject RTSS" for one program: RivaTuner draws its overlay inside the game (works in
+/// exclusive fullscreen). Turning it on also puts the program on the games list.
+fn rtss_toggle(ui: &mut Ui, games: &mut Vec<String>, rtss_games: &mut Vec<String>, exe: &str) {
+    if !cfg!(windows) {
+        return;
+    }
+    let on = rtss_games.iter().any(|g| g.eq_ignore_ascii_case(exe));
+    let tip = "RivaTuner Statistics Server draws the overlay inside this game, also in exclusive fullscreen. Needs RivaTuner (free, guru3d.com); Petrolium starts it (admin prompt) when the game comes up.";
+    if ui.selectable_label(on, "Inject RTSS").on_hover_text(tip).clicked() {
+        if on {
+            rtss_games.retain(|g| !g.eq_ignore_ascii_case(exe));
+        } else {
+            rtss_games.push(exe.to_string());
+            if !games.iter().any(|g| g.eq_ignore_ascii_case(exe)) {
+                games.push(exe.to_string());
+            }
+        }
     }
 }
 
@@ -209,15 +240,23 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
             });
         });
         let mut remove = None;
-        ui.horizontal_wrapped(|ui| {
-            for (i, g) in e.games.iter().enumerate() {
-                if ui.button(format!("{g}  ✕")).on_hover_text("Remove from the list").clicked() {
+        let games = e.games.clone();
+        egui::Grid::new("games").striped(true).show(ui, |ui| {
+            for (i, g) in games.iter().enumerate() {
+                ui.label(g);
+                rtss_toggle(ui, e.games, e.rtss_games, g);
+                if ui.small_button("Remove").clicked() {
                     remove = Some(i);
                 }
+                ui.end_row();
             }
         });
         if let Some(i) = remove {
-            e.games.remove(i);
+            let g = e.games.remove(i);
+            e.rtss_games.retain(|r| !r.eq_ignore_ascii_case(&g));
+        }
+        if !e.rtss_games.is_empty() && !e.rtss_status.is_empty() {
+            ui.colored_label(a.level(Level::Warn), e.rtss_status);
         }
         ui.add_space(8.0);
 
