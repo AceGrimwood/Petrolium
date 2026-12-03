@@ -585,7 +585,7 @@ impl eframe::App for App {
             Tab::History => {
                 ui.label("Recorded while the app is open (last hour, 1 sample per second).");
                 ui.horizontal_wrapped(|ui| {
-                    for stat in sensors::Stat::ALL {
+                    for stat in sensors::Stat::by_group() {
                         ui.selectable_value(&mut self.selected, stat, stat.label());
                     }
                 });

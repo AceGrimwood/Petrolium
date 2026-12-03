@@ -23,7 +23,9 @@ The macOS, Debian and Arch packages are new and untested on real machines. Bug r
 
 ## First run
 
-- **FPS:** Overlay tab → **Add me to Performance Log Users** (one admin prompt), then sign out and back in.
+- **FPS on Windows:** Overlay tab → **Add me to Performance Log Users** (one admin prompt), then sign out and back in.
+- **FPS on Linux:** the package installs MangoHud and turns it on for Vulkan games (Proton and most native games) with its own HUD hidden. Sign out and back in once after installing. OpenGL games need the Steam launch option `mangohud %command%`. If you use MangoHud yourself: Petrolium's setting replaces your MangoHud config for games it starts.
+- **FPS on macOS:** start the game with Apple's Metal HUD logging, e.g. Steam launch option `MTL_HUD_ENABLED=1 MTL_HUD_LOG_ENABLED=1 %command%` (the Overlay tab has a Copy button). macOS then also draws its own small HUD.
 - **Overlay:** shows over fullscreen games automatically. Windowed game? Overlay tab → **Add an open window as a game**. `Ctrl+Alt+O` toggles it.
 - **Game vs system:** the *Game CPU / RAM / GPU / VRAM* stats show what the game in front uses, next to the whole system's numbers.
 - **Layout:** Overlay tab → **Open overlay editor** to drag, reorder, rename and recolor stats.
@@ -40,7 +42,7 @@ Petrolium is built and tested on **Windows with an NVIDIA GPU only**. The code a
 | App starts, CPU / RAM stats, graphs | should compile and run | should compile and run |
 | NVIDIA GPU (via NVML) | should work | not available |
 | AMD / Intel GPU | read from `/sys/class/drm` (amdgpu: usage, temp, clocks, VRAM, fan, power; Intel: little) | not available |
-| FPS, benchmark | no (needs Windows) | no (needs Windows) |
+| FPS, benchmark | via MangoHud (installed and turned on by the package) | via the Metal HUD log, for games started with it |
 | Game detection | X11 and XWayland games (not native Wayland) | games you add to the list |
 | Hotkeys, start at sign-in | X11 | should work |
 | Game CPU / RAM / GPU / VRAM | CPU, RAM; GPU and VRAM on amdgpu, Intel (Linux 5.19+) and NVIDIA | CPU, RAM |
@@ -48,7 +50,7 @@ Petrolium is built and tested on **Windows with an NVIDIA GPU only**. The code a
 | Tray icon | no | should work |
 | See-through overlay | needs a compositing window manager; use **Always show** | untested |
 
-There is no FPS counter on Linux or macOS: neither system lets another program see a game's frames without hooking into the game.
+Neither Linux nor macOS lets another program see a game's frames on its own, so FPS there comes from tools that sit in the game: MangoHud (a Vulkan layer, like the overlays of Steam and Discord) and Apple's Metal HUD. Neither FPS path has been tried on a real machine yet.
 
 Build on Linux needs OpenSSL development files (`libssl-dev` / `openssl-devel`) and `pkg-config`. Bug reports from these systems are welcome.
 

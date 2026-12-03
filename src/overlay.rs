@@ -365,7 +365,9 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
         let shown = crate::winapi::window_visible(TITLE).or(ctx.data(|d| d.get_temp::<bool>(shown_key)));
         if shown != Some(want_shown) {
             ctx.data_mut(|d| d.insert_temp(shown_key, want_shown));
-            ctx.send_viewport_cmd(ViewportCommand::Visible(want_shown));
+            if !crate::winapi::show_window(TITLE, want_shown) {
+                ctx.send_viewport_cmd(ViewportCommand::Visible(want_shown));
+            }
         }
         crate::winapi::overlay_backdrop(TITLE, want_shown.then_some(o.bg));
         if !fr.visible {

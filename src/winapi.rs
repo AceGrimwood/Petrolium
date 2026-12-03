@@ -267,6 +267,28 @@ unsafe extern "system" {
     fn RegDeleteValueW(key: isize, name: *const u16) -> i32;
     fn RegQueryValueExW(key: isize, name: *const u16, reserved: *mut u32, ty: *mut u32, data: *mut u8, len: *mut u32) -> i32;
     fn RegCloseKey(key: isize) -> i32;
+    fn AllocateAndInitializeSid(authority: *const [u8; 6], count: u8, s0: u32, s1: u32, s2: u32, s3: u32, s4: u32, s5: u32, s6: u32, s7: u32, sid: *mut isize) -> i32;
+    fn CheckTokenMembership(token: isize, sid: isize, is_member: *mut i32) -> i32;
+    fn FreeSid(sid: isize) -> isize;
+}
+
+/// Whether Windows will hand this process the frame events PresentMon reads: it must run as
+/// administrator (elevated) or belong to "Performance Log Users". Without either, Windows starts
+/// the trace but silently drops every event, so PresentMon itself never reports an error.
+pub fn can_read_frame_events() -> bool {
+    const NT_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 5];
+    const BUILTIN: u32 = 32;
+    // Administrators, Performance Log Users.
+    [544u32, 559].into_iter().any(|group| unsafe {
+        let mut sid = 0isize;
+        if AllocateAndInitializeSid(&NT_AUTHORITY, 2, BUILTIN, group, 0, 0, 0, 0, 0, 0, &mut sid) == 0 {
+            return true; // cannot tell: let PresentMon try
+        }
+        let mut member = 0i32;
+        let ok = CheckTokenMembership(0, sid, &mut member) != 0;
+        FreeSid(sid);
+        !ok || member != 0
+    })
 }
 
 #[link(name = "kernel32")]
@@ -409,6 +431,22 @@ pub fn watch_foreground(wake: impl Fn() + Send + Sync + 'static) {
 /// True once after each change `watch_foreground` saw (and at start).
 pub fn foreground_changed() -> bool {
     FG_DIRTY.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Shows (without taking focus) or hides the window titled `title`. The overlay is shown and
+/// hidden this way, never through winit: winit skips the call when its own remembered state
+/// already matches, and that memory goes stale whenever the foreground hook shows or hides the
+/// overlay directly, so an alt-tab could leave the overlay stuck hidden or stuck shown.
+pub fn show_window(title: &str, show: bool) -> bool {
+    const SW_HIDE: i32 = 0;
+    const SW_SHOWNOACTIVATE: i32 = 4;
+    unsafe {
+        let h = FindWindowW(std::ptr::null(), wide(title).as_ptr());
+        if h != 0 {
+            ShowWindow(h, if show { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+    }
+    true
 }
 
 /// Whether the window titled `title` is shown; `None` if it does not exist.

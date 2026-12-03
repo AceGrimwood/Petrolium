@@ -126,7 +126,7 @@ pub fn show(ui: &mut Ui, a: &mut Appearance, h: &History, selected: &mut Stat) {
     }
     match a.dashboard {
         DashboardView::Monitoring => {
-            let (have, missing): (Vec<Stat>, Vec<Stat>) = Stat::ALL.iter().partition(|st| st.value(s).is_some());
+            let (have, missing): (Vec<Stat>, Vec<Stat>) = Stat::by_group().into_iter().partition(|st| st.value(s).is_some());
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for stat in have {
                     graph(ui, a, h, stat, a.graph_height, a.graph_seconds);
@@ -146,7 +146,7 @@ pub fn show(ui: &mut Ui, a: &mut Appearance, h: &History, selected: &mut Stat) {
             // A grid, because horizontal_wrapped does not wrap framed widgets.
             let cols = (((ui.available_width() + 8.0) / (CARD_W + 8.0)) as usize).max(1);
             egui::Grid::new("cards").spacing([8.0, 8.0]).show(ui, |ui| {
-                for (i, stat) in Stat::ALL.into_iter().enumerate() {
+                for (i, stat) in Stat::by_group().into_iter().enumerate() {
                     if card(ui, a, stat, s, *selected == stat).clicked() {
                         *selected = stat;
                     }

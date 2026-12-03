@@ -138,7 +138,7 @@ fn stat_list(ui: &mut Ui, o: &mut OverlayStyle) {
     let dragging: Option<usize> = ui.ctx().data(|d| d.get_temp(drag_key));
     let mut row_rects: Vec<Rect> = Vec::new();
     let mut toggle: Option<Stat> = None;
-    let order: Vec<Stat> = o.stats.iter().copied().chain(Stat::ALL.into_iter().filter(|s| !o.stats.contains(s))).collect();
+    let order: Vec<Stat> = o.stats.iter().copied().chain(Stat::by_group().into_iter().filter(|s| !o.stats.contains(s))).collect();
     let shown = o.stats.len();
     for (i, stat) in order.into_iter().enumerate() {
         let r = ui.horizontal(|ui| {

@@ -1,0 +1,9 @@
+# Arch install hooks: create the MangoHud log folder now instead of at the next boot.
+post_install() {
+    systemd-tmpfiles --create petrolium.conf || true
+    echo "Petrolium: sign out and back in once so games start with MangoHud (FPS counter)."
+}
+
+post_upgrade() {
+    systemd-tmpfiles --create petrolium.conf || true
+}

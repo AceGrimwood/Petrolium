@@ -258,13 +258,22 @@ impl Stat {
     /// Overlay row this stat belongs to in the grouped (Afterburner) layout.
     pub fn group(self) -> &'static str {
         match self {
-            Stat::GpuTemp | Stat::GpuUsage | Stat::CoreClock | Stat::Fan | Stat::Power | Stat::PowerLimit => "GPU",
+            Stat::GpuTemp | Stat::GpuUsage | Stat::CoreClock | Stat::Fan | Stat::Power | Stat::PowerLimit | Stat::GameGpu | Stat::GameVram => "GPU",
             Stat::MemClock | Stat::Vram | Stat::VramMb => "MEM",
-            Stat::CpuUsage | Stat::CpuClock | Stat::CpuCores => "CPU",
-            Stat::Ram | Stat::RamMb => "RAM",
+            Stat::CpuUsage | Stat::CpuClock | Stat::CpuCores | Stat::GameCpu => "CPU",
+            Stat::Ram | Stat::RamMb | Stat::GameRam => "RAM",
             Stat::Fps | Stat::FrameTime | Stat::Fps1Low => "FPS",
-            Stat::GameCpu | Stat::GameRam | Stat::GameGpu | Stat::GameVram => "GAME",
         }
+    }
+
+    /// Groups in the order lists show them.
+    pub const GROUPS: [&'static str; 5] = ["GPU", "MEM", "CPU", "RAM", "FPS"];
+
+    /// All stats, each group's together (game stats beside their system counterparts).
+    pub fn by_group() -> Vec<Stat> {
+        let mut v = Stat::ALL.to_vec();
+        v.sort_by_key(|s| Stat::GROUPS.iter().position(|g| *g == s.group()));
+        v
     }
 
     /// Value with this stat's precision and, if asked, its unit; `None` becomes "n/a".
@@ -388,6 +397,17 @@ mod tests {
         assert_eq!(s.vram_pct(), None);
         let s = Snapshot { vram_used_mb: Some(2000.0), vram_total_mb: Some(8000.0), ..s };
         assert_eq!(s.vram_pct(), Some(25.0));
+    }
+
+    #[test]
+    fn game_stats_sit_in_their_hardware_group() {
+        assert_eq!(Stat::GameGpu.group(), "GPU");
+        assert_eq!(Stat::GameVram.group(), "GPU");
+        assert_eq!(Stat::GameCpu.group(), "CPU");
+        assert_eq!(Stat::GameRam.group(), "RAM");
+        let order = Stat::by_group();
+        let at = |s: Stat| order.iter().position(|x| *x == s).unwrap();
+        assert!(at(Stat::GameCpu) > at(Stat::CpuCores) && at(Stat::GameCpu) < at(Stat::Ram));
     }
 
     #[test]

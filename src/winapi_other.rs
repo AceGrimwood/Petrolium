@@ -56,6 +56,11 @@ pub fn window_visible(_title: &str) -> Option<bool> {
     None
 }
 
+/// Nothing outside winit touches the overlay here, so the caller lets winit do it (returns false).
+pub fn show_window(_title: &str, _show: bool) -> bool {
+    false
+}
+
 /// Name of a process's program, e.g. `game` or `Steam`.
 pub fn exe_name(pid: u32) -> Option<String> {
     let mut sys = sysinfo::System::new();
@@ -194,8 +199,6 @@ pub fn local_time() -> (u16, u16, u16) {
     }
     (0, 0, 0)
 }
-
-pub fn kill_with_us(_child: &std::process::Child) {}
 
 pub fn request_fps_permission() -> Result<(), String> {
     Err("FPS capture is only available on Windows.".into())

@@ -1,7 +1,7 @@
 # uff
 [package]
 name = "petrolium"
-version = "0.1.13"
+version = "0.1.14"
 edition = "2024"
 repository = "https://github.com/AceGrimwood/Petrolium"
 
@@ -42,11 +42,15 @@ maintainer = "AceGrimwood <noreply@github.com>"
 section = "utils"
 priority = "optional"
 depends = "$auto, libgl1, libxkbcommon0"
-# In-app updates ask for the password through pkexec.
-recommends = "pkexec | policykit-1"
+# In-app updates ask for the password through pkexec. The FPS counter reads MangoHud's log
+# (packaging/linux); a recommendation, as older Ubuntu has it only in universe.
+recommends = "pkexec | policykit-1, mangohud"
+maintainer-scripts = "packaging/debian/"
 extended-description = "Read-only GPU/CPU monitor and in-game overlay. A replacement for the monitoring side of MSI Afterburner."
 assets = [
     ["target/release/petrolium", "usr/bin/", "755"],
     ["packaging/petrolium.desktop", "usr/share/applications/", "644"],
     ["icon.png", "usr/share/icons/hicolor/64x64/apps/petrolium.png", "644"],
+    ["packaging/linux/90-petrolium-mangohud.conf", "usr/lib/environment.d/", "644"],
+    ["packaging/linux/petrolium-tmpfiles.conf", "usr/lib/tmpfiles.d/petrolium.conf", "644"],
 ]

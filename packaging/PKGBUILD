@@ -5,12 +5,16 @@ pkgrel=1
 pkgdesc='GPU and CPU monitor with an in-game overlay'
 arch=('x86_64')
 url='https://github.com/AceGrimwood/Petrolium'
-depends=('openssl' 'fontconfig' 'libxkbcommon' 'libglvnd' 'wayland')
+# mangohud: the FPS counter reads its log (see packaging/linux).
+depends=('openssl' 'fontconfig' 'libxkbcommon' 'libglvnd' 'wayland' 'mangohud')
 optdepends=('polkit: in-app updates')
 options=('!strip' '!debug')
+install=petrolium.install
 
 package() {
     install -Dm755 "$startdir/petrolium" "$pkgdir/usr/bin/petrolium"
     install -Dm644 "$startdir/petrolium.desktop" "$pkgdir/usr/share/applications/petrolium.desktop"
     install -Dm644 "$startdir/icon.png" "$pkgdir/usr/share/icons/hicolor/64x64/apps/petrolium.png"
+    install -Dm644 "$startdir/90-petrolium-mangohud.conf" "$pkgdir/usr/lib/environment.d/90-petrolium-mangohud.conf"
+    install -Dm644 "$startdir/petrolium-tmpfiles.conf" "$pkgdir/usr/lib/tmpfiles.d/petrolium.conf"
 }

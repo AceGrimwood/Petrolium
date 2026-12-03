@@ -38,8 +38,6 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
             a.ui_scale = *scale_edit;
         }
         ui.add(egui::Slider::new(&mut a.font_size, 10.0..=24.0).text("Font size"));
-        ui.add(egui::Slider::new(&mut a.poll_ms, 200..=5000).logarithmic(true).suffix(" ms").text("Sensor polling interval"));
-        ui.label("How often sensors are read. Lower is smoother, at a little more CPU.");
         ui.horizontal(|ui| {
             ui.label("Font:");
             crate::fonts::picker(ui, "ui-font", &mut a.font);
@@ -77,7 +75,7 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
         ui.label("Line color per stat:");
         a.repair();
         ui.horizontal_wrapped(|ui| {
-            for stat in Stat::ALL {
+            for stat in Stat::by_group() {
                 ui.color_edit_button_srgba_unmultiplied(&mut a.graph_colors[stat.index()]);
                 ui.label(stat.label());
                 ui.add_space(8.0);
@@ -117,10 +115,10 @@ fn fps_section(ui: &mut Ui, a: &Appearance, e: &mut OverlayEdit) {
     ui.heading("FPS capture");
     match e.fps_status {
         Status::Starting => {
-            ui.label("Starting…");
+            ui.label("Started. Waiting for a program to draw frames…");
         }
         Status::Running => {
-            ui.colored_label(a.level(Level::Good), "Running. Frame rates come from Windows' own present events: nothing is injected into games.");
+            ui.colored_label(a.level(Level::Good), "Running.");
         }
         Status::NoPermission => {
             ui.colored_label(a.level(Level::Warn), "Windows only lets administrators and members of \"Performance Log Users\" read frame events.");
@@ -143,6 +141,18 @@ fn fps_section(ui: &mut Ui, a: &Appearance, e: &mut OverlayEdit) {
                 *e.restart_fps = true;
             }
         }
+    }
+    ui.label(crate::fps::source_help());
+    if let Some(opt) = crate::fps::launch_option() {
+        ui.horizontal(|ui| {
+            ui.monospace(opt);
+            if ui.button("Copy").clicked() {
+                ui.ctx().copy_text(opt.to_string());
+            }
+        });
+    }
+    if let Some(missing) = crate::fps::setup_missing() {
+        ui.colored_label(a.level(Level::Warn), missing);
     }
     if !e.note.is_empty() {
         ui.label(e.note.as_str());
@@ -177,6 +187,10 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
             ui.colored_label(a.level(Level::Bad), e.hotkey_error);
         }
         ui.label(format!("In use now: {}", e.active));
+        ui.add_space(8.0);
+        ui.heading("Polling");
+        ui.add(egui::Slider::new(&mut a.poll_ms, 200..=5000).logarithmic(true).suffix(" ms").text("Sensor polling interval"));
+        ui.label("How often sensors (and the overlay's numbers) update. Lower is smoother, at a little more CPU.");
         ui.add_space(8.0);
         fps_section(ui, a, &mut e);
         ui.add_space(8.0);

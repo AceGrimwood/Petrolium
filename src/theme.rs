@@ -122,7 +122,6 @@ pub fn default_label_color(s: Stat) -> Rgba {
     match s.group() {
         "GPU" | "MEM" => [40, 200, 80, 255],
         "CPU" | "RAM" => [40, 150, 255, 255],
-        "GAME" => [240, 200, 60, 255],
         _ => [230, 140, 140, 255],
     }
 }
