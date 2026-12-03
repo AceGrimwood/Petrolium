@@ -1,8 +1,8 @@
 {
   "Cargo.toml": {
-    "mtime": 1796294914.5584557,
-    "seen": 1796294929.5723932,
-    "ast_hash": "ddffc2f02d842f84c5de29a69306c474",
+    "mtime": 1796295023.137131,
+    "seen": 1796295030.5795434,
+    "ast_hash": "a3601263491cbe5bc4543fcc04b296eb",
     "semantic_hash": ""
   },
   "src/alerts.rs": {
