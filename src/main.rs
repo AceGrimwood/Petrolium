@@ -2,6 +2,7 @@ mod alerts;
 mod benchmark;
 mod customize;
 mod dashboard;
+mod editor;
 mod fps;
 mod history;
 mod overlay;
@@ -29,29 +30,35 @@ struct Settings {
     overlay_enabled: bool,
     /// Also show it when no game is in front.
     always_show: bool,
-    /// False in settings saved before FPS existed; their overlays get the FPS rows once.
+    /// Settings layout version; older files get their overlay brought up to date once.
     #[serde(default)]
-    has_fps_rows: bool,
+    overlay_version: u32,
 }
+
+/// 2 = Afterburner-style overlay (outlined text, colored names, MB, clock).
+const OVERLAY_VERSION: u32 = 2;
 
 impl Settings {
     fn upgrade(&mut self) {
-        if self.has_fps_rows {
-            return;
+        if self.overlay_version < OVERLAY_VERSION {
+            // The overlay was redesigned: start from the new default, keeping where it sat and the user's names.
+            let styles = std::iter::once(&mut self.appearance.overlay).chain(self.profiles.iter_mut().map(|p| &mut p.style));
+            for o in styles {
+                let labels = std::mem::take(&mut o.labels);
+                *o = theme::OverlayStyle { labels, ..Default::default() };
+            }
+            self.overlay_version = OVERLAY_VERSION;
         }
-        self.has_fps_rows = true;
-        let styles = std::iter::once(&mut self.appearance.overlay).chain(self.profiles.iter_mut().map(|p| &mut p.style));
-        for o in styles {
-            o.stats.retain(|s| !matches!(s, sensors::Stat::Fps | sensors::Stat::FrameTime));
-            o.stats.splice(0..0, [sensors::Stat::Fps, sensors::Stat::FrameTime]);
-            o.width = o.width.max(300.0);
+        for p in &mut self.profiles {
+            p.style.repair();
         }
+        self.appearance.overlay.repair();
     }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, has_fps_rows: true }
+        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, overlay_version: OVERLAY_VERSION }
     }
 }
 
@@ -90,6 +97,10 @@ struct App {
     /// Last program seen in the foreground other than Petrolium itself.
     game: Option<String>,
     style_choice: profiles::Choice,
+    /// The fullscreen overlay editor is open, editing `editing_style`.
+    editor_open: bool,
+    /// Screenshot shown behind the editor; taken when it opens.
+    editor_backdrop: Option<egui::TextureHandle>,
     /// Overlay tab: 0 = default style, i + 1 = profile i.
     editing_style: usize,
     bench: benchmark::Benchmark,
@@ -136,6 +147,8 @@ impl App {
             game: None,
             style_choice: Default::default(),
             editing_style: 0,
+            editor_open: std::env::args().any(|a| a == "--overlay-editor"),
+            editor_backdrop: None,
             bench: Default::default(),
             size_before_bench: None,
             runs: store::load("benchmarks.json"),
@@ -221,6 +234,7 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
+                tray::Action::OverlayEditor => self.editor_open = true,
                 tray::Action::ToggleOverlay => self.settings.overlay_enabled = !self.settings.overlay_enabled,
                 tray::Action::ToggleAlwaysShow => self.settings.always_show = !self.settings.always_show,
                 tray::Action::ToggleAutostart => self.autostart = !self.autostart,
@@ -302,6 +316,7 @@ impl eframe::App for App {
                     fps_status: &fps_status,
                     rendering: &rendering,
                     restart_fps: &mut restart_fps,
+                    open_editor: &mut self.editor_open,
                     note: &mut self.note,
                 },
             ),
@@ -392,15 +407,44 @@ impl eframe::App for App {
         if let Some(t) = &self.tray {
             t.sync(self.settings.overlay_enabled, self.settings.always_show, self.autostart);
         }
-        if self.overlay_visible() {
-            let pid = self.game_pid();
-            let game = overlay::Game {
-                rect: pid.and(self.fg.as_ref()).map(|f| f.rect),
-                live: pid.and_then(|p| self.fps.live(p)),
-                frame_times: pid.map_or_else(Vec::new, |p| self.fps.frame_times(p, 180)),
-                recording_secs: self.fps.recording().map(|r| r.1),
+        let pid = self.game_pid();
+        let live = pid.and_then(|p| self.fps.live(p));
+        let frame_times = pid.map_or_else(Vec::new, |p| self.fps.frame_times(p, 180));
+        if !self.editor_open {
+            self.editor_backdrop = None;
+        }
+        if self.editor_open {
+            // Sample numbers so the preview is never empty.
+            let demo_frames: Vec<f32> = (0..180).map(|i| 6.9 + (i as f32 * 0.37).sin() * 0.8 + if i % 47 == 0 { 9.0 } else { 0.0 }).collect();
+            let snap = self.history.latest().cloned().unwrap_or_default();
+            let content = overlay::Content {
+                snap: &snap,
+                live: live.or(Some(fps::Live { fps: 144.0, frametime_ms: 6.9, low_1pct: 118.0 })),
+                frame_times: if frame_times.len() > 2 { &frame_times } else { &demo_frames },
+                recording_secs: None,
+                clock: Some(overlay::clock()),
+                alerts: &[],
             };
-            overlay::show(&ctx, &self.history, &self.settings.appearance, &style, &firing, &game);
+            let bad = self.settings.appearance.level(theme::Level::Bad);
+            if self.editor_backdrop.is_none() {
+                // Taken before the editor window exists, so it shows the game, not the editor.
+                self.editor_backdrop = winapi::capture_screen().map(|(w, h, px)| {
+                    ctx.load_texture("editor-backdrop", egui::ColorImage::from_rgba_unmultiplied([w, h], &px), egui::TextureOptions::LINEAR)
+                });
+            }
+            let i = self.editing_style.min(self.settings.profiles.len());
+            let (o, title) = match i.checked_sub(1) {
+                None => (&mut self.settings.appearance.overlay, "Default".to_string()),
+                Some(i) => {
+                    let p = &mut self.settings.profiles[i];
+                    (&mut p.style, p.name.clone())
+                }
+            };
+            self.editor_open = editor::show(&ctx, o, bad, &content, &title, self.editor_backdrop.as_ref());
+            ctx.request_repaint_after(Duration::from_millis(250));
+        } else if self.overlay_visible() {
+            let rect = pid.and(self.fg.as_ref()).map(|f| f.rect);
+            overlay::show(&ctx, &self.history, &self.settings.appearance, &style, &firing, rect, live, &frame_times, self.fps.recording().map(|r| r.1));
             ctx.request_repaint_after(Duration::from_millis(250));
         } else if self.settings.overlay_enabled {
             // Keep watching for a game coming to the front.
@@ -438,11 +482,13 @@ mod tests {
     use sensors::Stat;
 
     #[test]
-    fn old_settings_gain_fps_rows_once_and_new_ones_are_left_alone() {
-        let mut old: Settings = serde_json::from_str(r#"{"appearance":{"overlay":{"stats":["GpuTemp"]}}}"#).unwrap();
-        assert!(!old.has_fps_rows);
+    fn old_settings_get_the_new_overlay_once_keeping_names() {
+        let mut old: Settings = serde_json::from_str(r#"{"appearance":{"overlay":{"stats":["GpuTemp"],"labels":["Hot"]}}}"#).unwrap();
+        assert_eq!(old.overlay_version, 0);
         old.upgrade();
-        assert_eq!(old.appearance.overlay.stats, [Stat::Fps, Stat::FrameTime, Stat::GpuTemp]);
+        assert_eq!(old.appearance.overlay.stats, overlay::Preset::Detailed.stats());
+        assert_eq!(old.appearance.overlay.labels[0], "Hot");
+        assert_eq!(old.appearance.overlay.labels.len(), Stat::ALL.len());
         old.appearance.overlay.stats = vec![Stat::Ram];
         old.upgrade();
         assert_eq!(old.appearance.overlay.stats, [Stat::Ram]);
@@ -451,4 +497,5 @@ mod tests {
         new.upgrade();
         assert_eq!(new.appearance.overlay.stats, [Stat::Ram]);
     }
+
 }

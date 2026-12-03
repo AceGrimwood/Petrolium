@@ -91,6 +91,9 @@ impl Columns {
 /// Writes the bundled PresentMon (and its MIT notice) next to the settings, once per version.
 fn extract() -> std::io::Result<PathBuf> {
     let exe = crate::store::path(PRESENTMON_FILE);
+    if let Some(dir) = exe.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     if std::fs::metadata(&exe).map(|m| m.len() as usize) .ok() != Some(PRESENTMON.len()) {
         std::fs::write(&exe, PRESENTMON)?;
     }
@@ -109,7 +112,7 @@ impl Fps {
         let exe = match extract() {
             Ok(p) => p,
             Err(e) => {
-                fail(&shared, format!("could not unpack PresentMon: {e}"));
+                fail(&shared, format!("could not unpack PresentMon to {}: {e}", crate::store::path(PRESENTMON_FILE).display()));
                 return Fps { shared, child: None };
             }
         };

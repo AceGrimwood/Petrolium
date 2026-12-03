@@ -146,23 +146,25 @@ pub enum Stat {
     Fps,
     FrameTime,
     Fps1Low,
+    VramMb,
+    RamMb,
 }
 
 impl Stat {
     /// New stats go at the end: saved per-stat colors and labels are stored by this position.
-    pub const ALL: [Stat; 14] = [
+    pub const ALL: [Stat; 16] = [
         Stat::GpuTemp, Stat::GpuUsage, Stat::CoreClock, Stat::MemClock, Stat::Vram, Stat::Fan,
         Stat::Power, Stat::PowerLimit, Stat::CpuUsage, Stat::CpuClock, Stat::Ram,
-        Stat::Fps, Stat::FrameTime, Stat::Fps1Low,
+        Stat::Fps, Stat::FrameTime, Stat::Fps1Low, Stat::VramMb, Stat::RamMb,
     ];
 
     /// Overlay row this stat belongs to in the grouped (Afterburner) layout.
     pub fn group(self) -> &'static str {
         match self {
             Stat::GpuTemp | Stat::GpuUsage | Stat::CoreClock | Stat::Fan | Stat::Power | Stat::PowerLimit => "GPU",
-            Stat::MemClock | Stat::Vram => "VRAM",
+            Stat::MemClock | Stat::Vram | Stat::VramMb => "MEM",
             Stat::CpuUsage | Stat::CpuClock => "CPU",
-            Stat::Ram => "RAM",
+            Stat::Ram | Stat::RamMb => "RAM",
             Stat::Fps | Stat::FrameTime | Stat::Fps1Low => "FPS",
         }
     }
@@ -205,6 +207,8 @@ impl Stat {
             Stat::Fps => "Framerate",
             Stat::FrameTime => "Frame time",
             Stat::Fps1Low => "1% low",
+            Stat::VramMb => "VRAM used (MB)",
+            Stat::RamMb => "RAM used (MB)",
         }
     }
 
@@ -217,6 +221,7 @@ impl Stat {
             Stat::Fps => " FPS",
             Stat::FrameTime => " ms",
             Stat::Fps1Low => " FPS",
+            Stat::VramMb | Stat::RamMb => " MB",
         }
     }
 
@@ -236,6 +241,8 @@ impl Stat {
             Stat::Fps => s.fps,
             Stat::FrameTime => s.frametime_ms,
             Stat::Fps1Low => s.fps_1pct_low,
+            Stat::VramMb => s.vram_used_mb,
+            Stat::RamMb => s.ram_used_gb.map(|g| g * 1024.0),
         }
     }
 

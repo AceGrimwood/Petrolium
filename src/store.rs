@@ -4,7 +4,13 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::path::PathBuf;
 
 fn dir() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    // Some launchers start programs with a thin environment: fall back step by step, never to the
+    // working directory (which may be anywhere, even read-only).
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("AppData").join("Roaming")))
+        .or_else(|| std::env::current_exe().ok().and_then(|e| e.parent().map(PathBuf::from)))
+        .unwrap_or_else(|| PathBuf::from("."));
     base.join("Petrolium")
 }
 

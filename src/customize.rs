@@ -100,6 +100,7 @@ pub struct OverlayEdit<'a> {
     pub rendering: &'a [(u32, String, f32)],
     /// Set when the user asks to try FPS capture again.
     pub restart_fps: &'a mut bool,
+    pub open_editor: &'a mut bool,
     pub note: &'a mut String,
 }
 
@@ -203,59 +204,21 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
                 &mut e.profiles[i].style
             }
         };
-        overlay_style(ui, o);
+        overlay_style(ui, o, e.open_editor);
     });
 }
 
-fn overlay_style(ui: &mut Ui, o: &mut OverlayStyle) {
-    ui.heading("Stats shown");
+fn overlay_style(ui: &mut Ui, o: &mut OverlayStyle, open_editor: &mut bool) {
+    if ui.add(egui::Button::new(egui::RichText::new("Open overlay editor (fullscreen)").heading())).clicked() {
+        *open_editor = true;
+    }
+    ui.label("Drag the overlay into place, drag stats into order, rename and recolor them, change font and size. Live preview.");
     ui.horizontal(|ui| {
-        ui.label("Presets:");
+        ui.label("Quick presets:");
         for p in Preset::ALL {
             if ui.button(p.name()).clicked() {
                 o.stats = p.stats().to_vec();
             }
         }
-    });
-    ui.horizontal_wrapped(|ui| {
-        for stat in Stat::ALL {
-            let mut shown = o.stats.contains(&stat);
-            if ui.checkbox(&mut shown, stat.label()).changed() {
-                if shown {
-                    o.stats.push(stat);
-                } else {
-                    o.stats.retain(|s| *s != stat);
-                }
-            }
-        }
-    });
-    ui.label("Order = the order you ticked them. Untick and re-tick to move a stat to the bottom.");
-    ui.collapsing("Rename rows", |ui| {
-        o.labels.resize(Stat::ALL.len(), String::new());
-        for stat in o.stats.clone() {
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut o.labels[stat.index()]).hint_text(crate::overlay::short(stat)).desired_width(160.0));
-                ui.label(stat.label());
-            });
-        }
-    });
-
-    ui.add_space(8.0);
-    ui.heading("Look");
-    ui.add(egui::Slider::new(&mut o.font_size, 8.0..=40.0).text("Text size"));
-    ui.add(egui::Slider::new(&mut o.width, 120.0..=500.0).text("Width"));
-    ui.horizontal(|ui| {
-        ui.label("Offset from the game's top-left corner (px):");
-        ui.add(egui::DragValue::new(&mut o.pos[0]).range(0.0..=7680.0).prefix("x "));
-        ui.add(egui::DragValue::new(&mut o.pos[1]).range(0.0..=4320.0).prefix("y "));
-    });
-    ui.checkbox(&mut o.show_units, "Show units (°C, %, MHz…)");
-    ui.checkbox(&mut o.grouped, "Group rows like Afterburner (GPU, VRAM, CPU, RAM, FPS on one line each)");
-    ui.checkbox(&mut o.frametime_graph, "Frame-time graph");
-    egui::Grid::new("ocolors").num_columns(3).show(ui, |ui| {
-        pick(ui, "Label color", &mut o.label);
-        pick(ui, "Value color", &mut o.value);
-        pick(ui, "Background (alpha = see-through)", &mut o.bg);
-        ui.end_row();
     });
 }

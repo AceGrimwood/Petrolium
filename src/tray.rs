@@ -7,6 +7,7 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     Open,
+    OverlayEditor,
     ToggleOverlay,
     ToggleAlwaysShow,
     ToggleAutostart,
@@ -42,17 +43,19 @@ impl Tray {
     /// Must be created on the thread that runs the window event loop.
     pub fn new(on_event: impl Fn() + Send + Sync + Clone + 'static) -> Result<Self, String> {
         let open = MenuItem::new("Open Petrolium", true, None);
+        let editor = MenuItem::new("Overlay editor…", true, None);
         let overlay = CheckMenuItem::new("Show overlay over games (Ctrl+Alt+O)", true, false, None);
         let always_show = CheckMenuItem::new("Always show overlay, not only in games", true, false, None);
         let autostart = CheckMenuItem::new("Start with Windows", true, false, None);
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
-        menu.append_items(&[&open, &PredefinedMenuItem::separator(), &overlay, &always_show, &autostart, &PredefinedMenuItem::separator(), &quit])
+        menu.append_items(&[&open, &editor, &PredefinedMenuItem::separator(), &overlay, &always_show, &autostart, &PredefinedMenuItem::separator(), &quit])
             .map_err(|e| e.to_string())?;
 
         let (tx, actions) = channel();
-        let ids: [(MenuId, Action); 5] = [
+        let ids: [(MenuId, Action); 6] = [
             (open.id().clone(), Action::Open),
+            (editor.id().clone(), Action::OverlayEditor),
             (overlay.id().clone(), Action::ToggleOverlay),
             (always_show.id().clone(), Action::ToggleAlwaysShow),
             (autostart.id().clone(), Action::ToggleAutostart),

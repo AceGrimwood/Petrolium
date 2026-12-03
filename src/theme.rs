@@ -32,16 +32,22 @@ pub enum DashboardView {
 pub struct OverlayStyle {
     pub stats: Vec<Stat>,
     pub font_size: f32,
-    pub width: f32,
+    /// Monospace digits instead of the proportional font.
+    pub mono: bool,
+    /// Offset from the game window's top-left corner, in screen pixels.
     pub pos: [f32; 2],
     pub show_units: bool,
-    /// One line per group (GPU, VRAM, CPU, RAM, FPS) like Afterburner, instead of one line per stat.
+    /// One line per group (GPU, MEM, CPU, RAM, FPS) like Afterburner, instead of one line per stat.
     pub grouped: bool,
     pub frametime_graph: bool,
+    pub show_clock: bool,
+    /// Dark edge around every letter so text reads on any background (Afterburner style).
+    pub outline: bool,
     /// Custom row names, one per `Stat::ALL`; empty = built-in name.
     pub labels: Vec<String>,
+    /// Row name colors, one per `Stat::ALL`; a grouped line uses its first stat's color.
+    pub label_colors: Vec<Rgba>,
     pub bg: Rgba,
-    pub label: Rgba,
     pub value: Rgba,
 }
 
@@ -49,17 +55,28 @@ impl Default for OverlayStyle {
     fn default() -> Self {
         Self {
             stats: crate::overlay::Preset::Detailed.stats().to_vec(),
-            font_size: 14.0,
-            width: 300.0,
-            pos: [10.0, 10.0],
+            font_size: 20.0,
+            mono: false,
+            pos: [12.0, 12.0],
             show_units: true,
             grouped: true,
             frametime_graph: true,
+            show_clock: true,
+            outline: true,
             labels: Vec::new(),
-            bg: [0, 0, 0, 110],
-            label: [255, 140, 30, 255],
-            value: [240, 240, 240, 255],
+            label_colors: Stat::ALL.iter().map(|s| default_label_color(*s)).collect(),
+            bg: [0, 0, 0, 0],
+            value: [255, 150, 20, 255],
         }
+    }
+}
+
+/// Afterburner's colors: GPU and memory green, CPU and RAM blue, frame rate pink.
+pub fn default_label_color(s: Stat) -> Rgba {
+    match s.group() {
+        "GPU" | "MEM" => [40, 200, 80, 255],
+        "CPU" | "RAM" => [40, 150, 255, 255],
+        _ => [230, 140, 140, 255],
     }
 }
 
@@ -67,6 +84,19 @@ impl OverlayStyle {
     /// The row name for a stat: the user's text if set, else the built-in short name.
     pub fn label(&self, s: Stat) -> &str {
         self.labels.get(s.index()).map(String::as_str).filter(|l| !l.trim().is_empty()).unwrap_or_else(|| crate::overlay::short(s))
+    }
+
+    pub fn label_color(&self, s: Stat) -> Rgba {
+        self.label_colors.get(s.index()).copied().unwrap_or_else(|| default_label_color(s))
+    }
+
+    /// Settings from an older version may hold too few names or colors.
+    pub fn repair(&mut self) {
+        self.labels.resize(Stat::ALL.len(), String::new());
+        while self.label_colors.len() < Stat::ALL.len() {
+            self.label_colors.push(default_label_color(Stat::ALL[self.label_colors.len()]));
+        }
+        self.font_size = self.font_size.clamp(8.0, 48.0);
     }
 }
 
@@ -192,6 +222,7 @@ impl Appearance {
         let accent = self.accent;
         self.graph_colors.resize(Stat::ALL.len(), accent);
         self.ui_scale = self.ui_scale.clamp(0.5, 3.0);
+        self.overlay.repair();
     }
 }
 

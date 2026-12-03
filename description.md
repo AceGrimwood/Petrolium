@@ -41,7 +41,9 @@ Other tools = confusing. Tiny graphs, no labels, settings everywhere. Petrolium 
 
 **FPS capture** — Petrolium runs a bundled copy of Intel PresentMon 2.6 (MIT licence, shipped next to it as `PresentMon-LICENSE.txt`) that reads the present events Windows already logs. Nothing is injected, so anti-cheat has nothing to object to. Windows lets only administrators and members of the local "Performance Log Users" group read those events: either run Petrolium as administrator, or press "Add me to Performance Log Users" in the Overlay tab once (one admin prompt; the group is found by its well-known SID, so it works on any Windows language), then sign out and back in. Without it, everything else works and FPS shows "n/a".
 
-**Overlay** — always-on-top, click-through, transparent window in the game's top-left corner, Afterburner layout by default: one line per group (FPS, GPU, VRAM, CPU, RAM) with small units, plus a frame-time graph (flat = smooth, spikes = stutter). Grouping and the graph can be switched off. Presets: Minimal, Detailed, Esports. Works over windowed / borderless games (not exclusive fullscreen — that needs DLL injection, which we refuse to do: anti-cheat risk).
+**Overlay** — always-on-top, click-through, transparent window in the game's top-left corner, drawn like Afterburner's by default: no box, dark-outlined text, a clock, one line per group with the name colored (GPU and MEM green, CPU and RAM blue, FPS pink), orange values in aligned columns with small units, memory in MB, and a frame-time graph (flat = smooth, spikes = stutter). Every part can be switched off or recolored.
+
+**Overlay editor** — "Open overlay editor" (Overlay tab or tray menu, or start with `--overlay-editor`) opens a fullscreen editor over a dimmed screenshot of the game. Drag the overlay to where it should sit; drag stats by their handle into order; tick which to show; type a new name and pick a name color per stat (in grouped mode the whole group follows); set text size, value color, background, font, outline, units, grouping, graph and clock. Live preview with real values (sample FPS when no game is running). Esc or Done closes; everything saves automatically. Presets: Minimal, Detailed, Esports. Works over windowed / borderless games (not exclusive fullscreen — that needs DLL injection, which we refuse to do: anti-cheat risk).
 
 It appears only over games: the foreground program counts as a game when it is drawing frames and either fills its monitor or has a profile (without FPS capture: fills its monitor or has a profile; the desktop never counts). "Always show" (off by default) keeps it up everywhere. The Overlay tab lists the programs drawing frames right now, with a "Make profile" button for windowed games. Per-game profiles: each profile is a full overlay style tied to a program (e.g. `game.exe`) and applies automatically while that program is in front; otherwise the Default style is used. Row names are editable ("Rename rows"). Global hotkeys (no admin needed): Ctrl+Alt+O overlay on/off, Ctrl+Alt+P cycles Auto, Default, then each profile (pinning a style), Ctrl+Alt+B starts/stops recording a benchmark of the game in front.
 
@@ -80,10 +82,11 @@ src/history.rs    ring buffer, CSV export
 src/dashboard.rs  monitoring graphs + cards
 src/theme.rs      appearance model, themes, egui styling
 src/customize.rs  Appearance + overlay settings tabs
-src/overlay.rs    overlay window + presets
+src/overlay.rs    overlay painter (shared with the editor), window, presets
+src/editor.rs     fullscreen drag-and-drop overlay editor
 src/profiles.rs   per-game overlay styles, auto/pinned choice
 src/fps.rs        PresentMon process, per-program frame times, recording
-src/winapi.rs     hotkeys, foreground window, autostart, single instance, job object (raw Win32)
+src/winapi.rs     hotkeys, foreground window, autostart, single instance, job object, clock, screen capture (raw Win32)
 vendor/presentmon PresentMon.exe + its MIT licence
 src/tray.rs       notification-area icon + menu
 src/benchmark.rs  scene, run, stats, saved runs

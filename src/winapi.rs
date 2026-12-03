@@ -35,6 +35,72 @@ unsafe extern "system" {
     fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
 }
 
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetDC(hwnd: isize) -> isize;
+    fn ReleaseDC(hwnd: isize, dc: isize) -> i32;
+    fn GetSystemMetrics(index: i32) -> i32;
+}
+
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn CreateCompatibleDC(dc: isize) -> isize;
+    fn CreateCompatibleBitmap(dc: isize, w: i32, h: i32) -> isize;
+    fn SelectObject(dc: isize, obj: isize) -> isize;
+    fn BitBlt(dst: isize, x: i32, y: i32, w: i32, h: i32, src: isize, sx: i32, sy: i32, rop: u32) -> i32;
+    fn GetDIBits(dc: isize, bmp: isize, start: u32, lines: u32, bits: *mut u8, info: *mut BitmapInfoHeader, usage: u32) -> i32;
+    fn DeleteObject(obj: isize) -> i32;
+    fn DeleteDC(dc: isize) -> i32;
+}
+
+#[repr(C)]
+struct BitmapInfoHeader {
+    size: u32,
+    width: i32,
+    height: i32,
+    planes: u16,
+    bit_count: u16,
+    compression: u32,
+    size_image: u32,
+    x_ppm: i32,
+    y_ppm: i32,
+    clr_used: u32,
+    clr_important: u32,
+    /// Room for the color table GetDIBits may write; unused for 32-bit.
+    colors: [u32; 4],
+}
+
+/// The primary screen as RGBA pixels: (width, height, pixels). Used as the overlay editor's backdrop.
+pub fn capture_screen() -> Option<(usize, usize, Vec<u8>)> {
+    const SRCCOPY: u32 = 0x00CC_0020;
+    unsafe {
+        let (w, h) = (GetSystemMetrics(0), GetSystemMetrics(1));
+        if w <= 0 || h <= 0 {
+            return None;
+        }
+        let screen = GetDC(0);
+        let mem = CreateCompatibleDC(screen);
+        let bmp = CreateCompatibleBitmap(screen, w, h);
+        let old = SelectObject(mem, bmp);
+        let ok = BitBlt(mem, 0, 0, w, h, screen, 0, 0, SRCCOPY) != 0;
+        SelectObject(mem, old);
+        let mut info = BitmapInfoHeader { size: 40, width: w, height: -h, planes: 1, bit_count: 32, compression: 0, size_image: 0, x_ppm: 0, y_ppm: 0, clr_used: 0, clr_important: 0, colors: [0; 4] };
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        let lines = if ok { GetDIBits(mem, bmp, 0, h as u32, px.as_mut_ptr(), &mut info, 0) } else { 0 };
+        DeleteObject(bmp);
+        DeleteDC(mem);
+        ReleaseDC(0, screen);
+        if lines != h {
+            return None;
+        }
+        for p in px.chunks_exact_mut(4) {
+            p.swap(0, 2); // BGRA -> RGBA
+            p[3] = 255;
+        }
+        Some((w as usize, h as usize, px))
+    }
+}
+
 #[link(name = "shell32")]
 unsafe extern "system" {
     fn ShellExecuteW(hwnd: isize, verb: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
@@ -68,6 +134,14 @@ unsafe extern "system" {
     fn Process32FirstW(snapshot: isize, entry: *mut ProcessEntry) -> i32;
     fn Process32NextW(snapshot: isize, entry: *mut ProcessEntry) -> i32;
     fn CloseHandle(h: isize) -> i32;
+    fn GetLocalTime(t: *mut [u16; 8]);
+}
+
+/// Wall-clock hours, minutes, seconds.
+pub fn local_time() -> (u16, u16, u16) {
+    let mut t = [0u16; 8]; // SYSTEMTIME: year, month, weekday, day, hour, minute, second, ms
+    unsafe { GetLocalTime(&mut t) };
+    (t[4], t[5], t[6])
 }
 
 const MOD_ALT: u32 = 1;
