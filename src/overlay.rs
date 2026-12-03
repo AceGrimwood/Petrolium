@@ -51,15 +51,26 @@ pub fn short(s: Stat) -> &'static str {
         Stat::CpuUsage => "CPU use",
         Stat::CpuClock => "CPU clock",
         Stat::Ram | Stat::RamMb => "RAM",
+        Stat::CpuCores => "CPU",
         Stat::Fps => "FPS",
         Stat::FrameTime => "Frame time",
         Stat::Fps1Low => "1% low",
     }
 }
 
+/// The overlay window shows nothing where it is exactly this color (see-through and click-through).
+/// Black, the one value the clear color reaches exactly; the soft edges of text blend toward it,
+/// which reads as part of the dark outline. Anything meant to be seen is drawn in `SHADOW` instead.
+pub const KEY: [u8; 3] = [0, 0, 0];
+/// Darkest drawable color: outlines, and a black background, use it so they are not keyed out.
+const SHADOW: Color32 = Color32::from_rgb(12, 12, 12);
+const TITLE: &str = "Petrolium overlay";
+
 /// Everything the overlay shows besides its style.
 pub struct Content<'a> {
     pub snap: &'a Snapshot,
+    /// Past samples, for stats shown as a graph.
+    pub history: Option<&'a History>,
     pub live: Option<Live>,
     /// Recent frame times in ms, oldest first.
     pub frame_times: &'a [f32],
@@ -68,6 +79,9 @@ pub struct Content<'a> {
     pub clock: Option<String>,
     pub alerts: &'a [String],
 }
+
+/// How far back a stat's graph reaches.
+const GRAPH_SECS: f64 = 60.0;
 
 impl Content<'_> {
     pub fn value(&self, stat: Stat) -> Option<f32> {
@@ -79,6 +93,14 @@ impl Content<'_> {
             _ => stat.value(self.snap),
         }
     }
+
+    /// Points for a stat's graph, oldest first. Frame time uses every frame, the rest one sample a second.
+    fn series(&self, stat: Stat) -> Vec<f32> {
+        if stat == Stat::FrameTime && self.frame_times.len() > 2 {
+            return self.frame_times.to_vec();
+        }
+        self.history.map_or_else(Vec::new, |h| h.window(GRAPH_SECS).filter_map(|s| stat.value(s)).collect())
+    }
 }
 
 /// One overlay line: a name and the stats shown after it.
@@ -88,11 +110,12 @@ pub struct Row {
     pub stats: Vec<Stat>,
 }
 
-/// Lines to draw. Grouped: all stats of a group share one line, placed where the group first
-/// appears and named after it (or after its first stat's custom name, if the user gave one).
+/// Text lines to draw (stats shown only as a graph, and per-core usage, are left out).
+/// Grouped: all stats of a group share one line, placed where the group first appears and named
+/// after it (or after its first stat's custom name, if the user gave one).
 pub fn rows(o: &OverlayStyle) -> Vec<Row> {
     let mut out: Vec<Row> = Vec::new();
-    for &stat in &o.stats {
+    for &stat in o.stats.iter().filter(|s| **s != Stat::CpuCores && o.mode(**s).text()) {
         if o.grouped {
             if let Some(row) = out.iter_mut().find(|r| r.stats[0].group() == stat.group()) {
                 row.stats.push(stat);
@@ -107,6 +130,12 @@ pub fn rows(o: &OverlayStyle) -> Vec<Row> {
     out
 }
 
+/// Names for per-core cells: the stat's name plus a number, e.g. "CPU1", "CPU2".
+pub fn core_labels(o: &OverlayStyle, cores: usize) -> Vec<String> {
+    let prefix = o.label(Stat::CpuCores).trim().to_string();
+    (1..=cores).map(|i| format!("{prefix}{i}")).collect()
+}
+
 fn unit(stat: Stat, grouped: bool) -> &'static str {
     match stat {
         Stat::Fps1Low if grouped => "1% low",
@@ -114,64 +143,63 @@ fn unit(stat: Stat, grouped: bool) -> &'static str {
     }
 }
 
+type Galley = std::sync::Arc<egui::Galley>;
+
 /// Draws the overlay with its top-left at `origin`. `scale` = points per screen pixel.
 /// Returns the size it covers.
 pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, scale: f32, bad: Color32) -> Vec2 {
     let f = o.font_size * scale;
     let family = if o.mono { FontFamily::Monospace } else { FontFamily::Proportional };
     let big = FontId::new(f, family.clone());
-    let small = FontId::new(f * 0.5, family);
+    let small = FontId::new(f * 0.5, family.clone());
+    let caption = FontId::new(f * 0.6, family);
     let pad = 4.0 * scale;
     let line_h = f * 1.12;
     let gap = f * 0.6;
     let value_c = color(o.value);
     let lay = |t: &str, font: &FontId, col: Color32| painter.layout_no_wrap(t.to_string(), font.clone(), col);
 
-    // Text pieces placed relative to the content's top-left.
-    let mut texts: Vec<(Pos2, std::sync::Arc<egui::Galley>)> = Vec::new();
+    // Text pieces and graphs placed relative to the content's top-left.
+    let mut texts: Vec<(Pos2, Galley)> = Vec::new();
+    let mut graphs: Vec<(Rect, Vec<f32>, f32, Color32)> = Vec::new();
     let mut y = 0.0;
     let mut width: f32 = 0.0;
-    let mut line = |g: std::sync::Arc<egui::Galley>, y: &mut f32, h: f32| {
-        width = width.max(g.size().x);
-        texts.push((Pos2::new(0.0, *y), g));
-        *y += h;
-    };
     if let Some(t) = &c.clock {
-        line(lay(t, &big, value_c), &mut y, line_h);
+        let g = lay(t, &big, value_c);
+        width = width.max(g.size().x);
+        texts.push((Pos2::new(0.0, y), g));
+        y += line_h;
     }
     if let Some(secs) = c.recording_secs {
-        line(lay(&format!("REC {secs:.0} s"), &big, bad), &mut y, line_h);
+        let g = lay(&format!("REC {secs:.0} s"), &big, bad);
+        width = width.max(g.size().x);
+        texts.push((Pos2::new(0.0, y), g));
+        y += line_h;
     }
 
     // Table: label column, then value columns aligned across lines.
-    let table: Vec<_> = rows(o)
-        .into_iter()
-        .map(|r| {
-            let label = lay(&r.label, &big, color(o.label_color(r.stats[0])));
-            let cells: Vec<_> = r
-                .stats
-                .iter()
-                .map(|s| {
-                    let v = c.value(*s);
-                    let unit = (o.show_units && v.is_some()).then(|| lay(unit(*s, o.grouped), &small, value_c));
-                    (lay(&s.fmt(v, false), &big, value_c), unit)
-                })
-                .collect();
-            (label, cells)
-        })
-        .collect();
+    let cell = |s: Stat| {
+        let v = c.value(s);
+        let u = (o.show_units && v.is_some()).then(|| lay(unit(s, o.grouped), &small, value_c));
+        (lay(&s.fmt(v, false), &big, value_c), u)
+    };
+    let mut table: Vec<(Galley, Vec<(Galley, Option<Galley>)>)> =
+        rows(o).into_iter().map(|r| (lay(&r.label, &big, color(o.label_color(r.stats[0]))), r.stats.iter().map(|s| cell(*s)).collect())).collect();
     let label_w = table.iter().map(|r| r.0.size().x).fold(0.0, f32::max);
     let cols = table.iter().map(|r| r.1.len()).max().unwrap_or(0);
-    let value_w: Vec<f32> = (0..cols).map(|j| table.iter().filter_map(|r| r.1.get(j)).map(|c| c.0.size().x).fold(0.0, f32::max)).collect();
-    let unit_w: Vec<f32> = (0..cols).map(|j| table.iter().filter_map(|r| r.1.get(j)).filter_map(|c| c.1.as_ref()).map(|u| u.size().x).fold(0.0, f32::max)).collect();
-    for (label, cells) in table {
+    let col_w = |t: &[(Galley, Vec<(Galley, Option<Galley>)>)], j: usize, unit: bool| {
+        t.iter().filter_map(|r| r.1.get(j)).map(|c| if unit { c.1.as_ref().map_or(0.0, |u| u.size().x) } else { c.0.size().x }).fold(0.0, f32::max)
+    };
+    let value_w: Vec<f32> = (0..cols).map(|j| col_w(&table, j, false)).collect();
+    let unit_w: Vec<f32> = (0..cols).map(|j| col_w(&table, j, true)).collect();
+    for (label, cells) in table.drain(..) {
         let mut x = label_w + gap;
         texts.push((Pos2::new(0.0, y), label));
         for (j, (v, u)) in cells.into_iter().enumerate() {
             let right = x + value_w[j];
             texts.push((Pos2::new(right - v.size().x, y), v));
             if let Some(u) = u {
-                texts.push((Pos2::new(right + 1.0 * scale, y + f * 0.12), u));
+                texts.push((Pos2::new(right + scale, y + f * 0.12), u));
             }
             x = right + unit_w[j] + gap;
         }
@@ -179,15 +207,52 @@ pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, sca
         y += line_h;
     }
 
-    let graph = (o.frametime_graph && c.frame_times.len() > 2).then(|| {
-        let r = Rect::from_min_size(Pos2::new(0.0, y + f * 0.15), Vec2::new(width.max(f * 8.0), f * 1.6));
-        let caption = lay("Frametime", &small, color(o.label_color(Stat::FrameTime)));
-        y = r.bottom() + f * 0.05;
-        texts.push((Pos2::new(0.0, y), caption));
-        y += f * 0.6;
-        width = width.max(r.width());
-        r
-    });
+    // Per-core usage: "CPU1 12%  CPU2 40% ..." in aligned cells.
+    if o.stats.contains(&Stat::CpuCores) && o.mode(Stat::CpuCores).text() && !c.snap.cpu_cores.is_empty() {
+        let label_c = color(o.label_color(Stat::CpuCores));
+        let cells: Vec<(Galley, Galley, Option<Galley>)> = core_labels(o, c.snap.cpu_cores.len())
+            .iter()
+            .zip(&c.snap.cpu_cores)
+            .map(|(l, v)| (lay(l, &big, label_c), lay(&format!("{v:.0}"), &big, value_c), o.show_units.then(|| lay("%", &small, value_c))))
+            .collect();
+        let lw = cells.iter().map(|c| c.0.size().x).fold(0.0, f32::max);
+        let vw = cells.iter().map(|c| c.1.size().x).fold(0.0, f32::max);
+        let uw = cells.iter().filter_map(|c| c.2.as_ref()).map(|u| u.size().x).fold(0.0, f32::max);
+        let cell_w = lw + gap * 0.5 + vw + uw + gap;
+        for (i, (l, v, u)) in cells.into_iter().enumerate() {
+            let col = i % o.cores_per_line;
+            if i > 0 && col == 0 {
+                y += line_h;
+            }
+            let x = col as f32 * cell_w;
+            let right = x + lw + gap * 0.5 + vw;
+            texts.push((Pos2::new(x, y), l));
+            texts.push((Pos2::new(right - v.size().x, y), v));
+            if let Some(u) = u {
+                texts.push((Pos2::new(right + scale, y + f * 0.12), u));
+            }
+            width = width.max(x + cell_w - gap);
+        }
+        y += line_h;
+    }
+
+    // Graphs, each with its name and current value above it.
+    let graph_w = width.max(f * 8.0);
+    for &s in o.stats.iter().filter(|s| **s != Stat::CpuCores && o.mode(**s).graph()) {
+        let col = color(o.label_color(s));
+        let name = lay(o.label(s), &caption, col);
+        let now = lay(&s.fmt(c.value(s), true), &caption, value_c);
+        texts.push((Pos2::new(0.0, y), name.clone()));
+        texts.push((Pos2::new(graph_w - now.size().x, y), now));
+        y += name.size().y;
+        let data = c.series(s);
+        let avg = if data.is_empty() { 0.0 } else { data.iter().sum::<f32>() / data.len() as f32 };
+        let top = s.fixed_max().unwrap_or_else(|| data.iter().copied().fold(avg * 2.0, f32::max).max(1.0));
+        graphs.push((Rect::from_min_size(Pos2::new(0.0, y), Vec2::new(graph_w, f * 1.5)), data, top, col));
+        y += f * 1.5 + f * 0.25;
+        width = width.max(graph_w);
+    }
+
     for msg in c.alerts {
         let g = lay(msg, &small, bad);
         width = width.max(g.size().x);
@@ -198,18 +263,20 @@ pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, sca
     let size = Vec2::new(width + 2.0 * pad, y + 2.0 * pad);
     let at = origin + Vec2::splat(pad);
     if o.bg[3] > 0 {
-        painter.rect_filled(Rect::from_min_size(origin, size), 3.0 * scale, color(o.bg));
+        // Solid: the overlay window can only be fully see-through or not at all.
+        let bg = Color32::from_rgb(o.bg[0], o.bg[1], o.bg[2]);
+        painter.rect_filled(Rect::from_min_size(origin, size), 3.0 * scale, if [o.bg[0], o.bg[1], o.bg[2]] == KEY { SHADOW } else { bg });
     }
-    if let Some(r) = graph {
+    for (r, data, top, col) in graphs {
         let r = r.translate(at.to_vec2());
-        let ms = c.frame_times;
-        let avg = ms.iter().sum::<f32>() / ms.len() as f32;
-        let top = ms.iter().copied().fold(avg * 2.0, f32::max);
-        let step = r.width() / (ms.len() - 1) as f32;
-        let pts: Vec<Pos2> = ms.iter().enumerate().map(|(i, t)| Pos2::new(r.left() + i as f32 * step, r.bottom() - t / top * r.height())).collect();
-        let col = color(o.label_color(Stat::FrameTime));
+        if data.len() < 2 {
+            painter.hline(r.x_range(), r.bottom(), Stroke::new(1.0 * scale, col));
+            continue;
+        }
+        let step = r.width() / (data.len() - 1) as f32;
+        let pts: Vec<Pos2> = data.iter().enumerate().map(|(i, v)| Pos2::new(r.left() + i as f32 * step, r.bottom() - (v / top).clamp(0.0, 1.0) * r.height())).collect();
         if o.outline {
-            painter.add(egui::Shape::line(pts.clone(), Stroke::new(3.0 * scale, Color32::from_black_alpha(160))));
+            painter.add(egui::Shape::line(pts.clone(), Stroke::new(3.0 * scale, SHADOW)));
         }
         painter.add(egui::Shape::line(pts, Stroke::new(1.3 * scale, col)));
     }
@@ -218,7 +285,7 @@ pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, sca
         let p = at + p.to_vec2();
         if o.outline {
             for d in [Vec2::new(edge, 0.0), Vec2::new(-edge, 0.0), Vec2::new(0.0, edge), Vec2::new(0.0, -edge), Vec2::splat(edge)] {
-                painter.galley_with_override_text_color(p + d, g.clone(), Color32::BLACK);
+                painter.galley_with_override_text_color(p + d, g.clone(), SHADOW);
             }
         }
         painter.galley(p, g, Color32::WHITE);
@@ -231,30 +298,63 @@ pub fn clock() -> String {
     format!("{h:02}:{m:02}:{s:02}")
 }
 
-/// Shows the click-through overlay window for one frame. `game_rect` is the game window in
-/// physical screen pixels (left, top, right, bottom), or `None` to use the screen corner.
-pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, c_alerts: &[String], game_rect: Option<[i32; 4]>, live: Option<Live>, frame_times: &[f32], recording_secs: Option<f32>) {
+/// What the overlay window needs each frame besides its style.
+pub struct Frame<'a> {
+    /// False hides the window (kept alive, so showing it again is instant).
+    pub visible: bool,
+    /// Game window in physical screen pixels (left, top, right, bottom), or `None` for the screen corner.
+    pub game_rect: Option<[i32; 4]>,
+    pub live: Option<Live>,
+    pub frame_times: &'a [f32],
+    pub recording_secs: Option<f32>,
+    pub alerts: &'a [String],
+}
+
+/// Shows or hides the click-through overlay window. Once created, the window is kept and only
+/// hidden, and Windows' show/hide animation is off: it appears the moment a game comes to the front.
+pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, fr: Frame) {
+    let created_key = egui::Id::new("overlay-created");
+    let created = ctx.data(|d| d.get_temp::<bool>(created_key)).unwrap_or(false);
+    if !fr.visible && !created {
+        return;
+    }
     let Some(snap) = history.latest() else { return };
     let z = ctx.zoom_factor();
     let ppp = ctx.pixels_per_point();
-    let pos = match game_rect {
+    let pos = match fr.game_rect {
         Some(r) => [r[0] as f32 / ppp + o.pos[0] / z, r[1] as f32 / ppp + o.pos[1] / z],
         None => [o.pos[0] / z, o.pos[1] / z],
     };
     let size_key = egui::Id::new("overlay-size");
     let size: Vec2 = ctx.data(|d| d.get_temp(size_key)).unwrap_or(Vec2::new(300.0, 200.0) / z);
     let builder = ViewportBuilder::default()
-        .with_title("Petrolium overlay")
+        .with_title(TITLE)
         .with_decorations(false)
-        .with_transparent(true)
         .with_always_on_top()
         .with_mouse_passthrough(true)
         .with_taskbar(false)
+        .with_visible(false)
         .with_position(pos)
         .with_inner_size(size);
-    let content = Content { snap, live, frame_times, recording_secs, clock: o.show_clock.then(clock), alerts: c_alerts };
+    let content = Content { snap, history: Some(history), live: fr.live, frame_times: fr.frame_times, recording_secs: fr.recording_secs, clock: o.show_clock.then(clock), alerts: fr.alerts };
     let bad = a.level(Level::Bad);
     ctx.show_viewport_immediate(ViewportId::from_hash_of("overlay"), builder, |ctx, _| {
+        // Created hidden; shown only once the key color and no-animation are set on it.
+        let ready_key = egui::Id::new("overlay-ready");
+        let ready = ctx.data(|d| d.get_temp::<bool>(ready_key)).unwrap_or(false) || crate::winapi::prepare_overlay(TITLE, KEY);
+        ctx.data_mut(|d| {
+            d.insert_temp(ready_key, ready);
+            d.insert_temp(created_key, true);
+        });
+        let shown_key = egui::Id::new("overlay-shown");
+        let want_shown = fr.visible && ready;
+        if ctx.data(|d| d.get_temp::<bool>(shown_key)) != Some(want_shown) {
+            ctx.data_mut(|d| d.insert_temp(shown_key, want_shown));
+            ctx.send_viewport_cmd(ViewportCommand::Visible(want_shown));
+        }
+        if !fr.visible {
+            return;
+        }
         // The builder only applies when the window is created; push later changes.
         let want = [size.x, size.y, pos[0], pos[1]];
         let key = egui::Id::new("overlay-geometry");
@@ -298,5 +398,32 @@ mod tests {
         o.grouped = true;
         o.labels[Stat::GpuTemp.index()] = "RTX".into();
         assert_eq!(rows(&o)[0].label, "RTX");
+    }
+}
+
+#[cfg(test)]
+mod more_tests {
+    use super::*;
+    use crate::theme::Show;
+
+    #[test]
+    fn graph_only_stats_and_cores_leave_the_text_lines() {
+        let mut o = OverlayStyle { stats: vec![Stat::GpuTemp, Stat::FrameTime, Stat::Fps, Stat::CpuCores], ..Default::default() };
+        o.repair();
+        o.modes[Stat::FrameTime.index()] = Show::Graph;
+        let r = rows(&o);
+        assert_eq!(r.len(), 2); // GPU, FPS
+        assert_eq!(r[1].stats, [Stat::Fps]);
+        o.modes[Stat::FrameTime.index()] = Show::Both;
+        assert_eq!(rows(&o)[1].stats, [Stat::FrameTime, Stat::Fps]);
+    }
+
+    #[test]
+    fn core_labels_use_the_editable_name() {
+        let mut o = OverlayStyle::default();
+        o.repair();
+        assert_eq!(core_labels(&o, 3), ["CPU1", "CPU2", "CPU3"]);
+        o.labels[Stat::CpuCores.index()] = "C".into();
+        assert_eq!(core_labels(&o, 2), ["C1", "C2"]);
     }
 }

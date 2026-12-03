@@ -101,6 +101,42 @@ pub fn capture_screen() -> Option<(usize, usize, Vec<u8>)> {
     }
 }
 
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn SetLayeredWindowAttributes(hwnd: isize, key: u32, alpha: u8, flags: u32) -> i32;
+}
+
+#[link(name = "dwmapi")]
+unsafe extern "system" {
+    fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const i32, size: u32) -> i32;
+}
+
+/// Makes the window titled `title` show nothing where it is exactly `key` (see-through and
+/// click-through there), and appear and disappear without Windows' fade animation.
+/// False if the window does not exist yet.
+pub fn prepare_overlay(title: &str, key: [u8; 3]) -> bool {
+    const LWA_COLORKEY: u32 = 1;
+    const DWMWA_TRANSITIONS_FORCEDISABLED: u32 = 3;
+    unsafe {
+        let hwnd = FindWindowW(std::ptr::null(), wide(title).as_ptr());
+        if hwnd == 0 {
+            return false;
+        }
+        let colorref = key[0] as u32 | (key[1] as u32) << 8 | (key[2] as u32) << 16;
+        SetLayeredWindowAttributes(hwnd, colorref, 255, LWA_COLORKEY);
+        let on: i32 = 1;
+        DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &on, 4);
+        // Windows 11 frames borderless windows with a thin line and round corners: neither belongs on an OSD.
+        const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+        const DWMWA_BORDER_COLOR: u32 = 34;
+        let square: i32 = 1;
+        let no_border: i32 = 0xFFFF_FFFEu32 as i32;
+        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &square, 4);
+        DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &no_border, 4);
+        true
+    }
+}
+
 #[link(name = "shell32")]
 unsafe extern "system" {
     fn ShellExecuteW(hwnd: isize, verb: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;

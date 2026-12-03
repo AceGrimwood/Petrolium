@@ -90,6 +90,14 @@ struct App {
     names: HashMap<u32, Option<String>>,
     /// Mirrors the Windows startup list.
     autostart: bool,
+    /// What the Windows startup list holds; differs from `autostart` until applied.
+    autostart_applied: bool,
+    /// Started with --background: hide the window eframe shows after its first frame.
+    hide_on_start: bool,
+    /// The user asked to try FPS capture again.
+    restart_fps: bool,
+    /// Alert messages for the current sample.
+    firing: Vec<String>,
     tray: Option<tray::Tray>,
     quitting: bool,
     hotkeys: Receiver<winapi::Hotkey>,
@@ -140,6 +148,10 @@ impl App {
             fg_checked: Instant::now() - Duration::from_secs(1),
             names: HashMap::new(),
             autostart: winapi::autostart_enabled(),
+            autostart_applied: winapi::autostart_enabled(),
+            hide_on_start: std::env::args().any(|a| a == "--background"),
+            restart_fps: false,
+            firing: Vec::new(),
             tray,
             quitting: false,
             hotkeys,
@@ -246,6 +258,62 @@ impl App {
         }
     }
 
+    fn overlay_and_editor(&mut self, ctx: &egui::Context) {
+        let (style, _) = profiles::resolve(&self.settings.appearance.overlay, &self.settings.profiles, self.style_choice, self.game.as_deref());
+        let style = style.clone();
+        let pid = self.game_pid();
+        let live = pid.and_then(|p| self.fps.live(p));
+        let frame_times = pid.map_or_else(Vec::new, |p| self.fps.frame_times(p, 180));
+        if !self.editor_open {
+            self.editor_backdrop = None;
+        }
+        if self.editor_open {
+            // Sample numbers so the preview is never empty.
+            let demo_frames: Vec<f32> = (0..180).map(|i| 6.9 + (i as f32 * 0.37).sin() * 0.8 + if i % 47 == 0 { 9.0 } else { 0.0 }).collect();
+            let snap = self.history.latest().cloned().unwrap_or_default();
+            let content = overlay::Content {
+                snap: &snap,
+                history: Some(&self.history),
+                live: live.or(Some(fps::Live { fps: 144.0, frametime_ms: 6.9, low_1pct: 118.0 })),
+                frame_times: if frame_times.len() > 2 { &frame_times } else { &demo_frames },
+                recording_secs: None,
+                clock: Some(overlay::clock()),
+                alerts: &[],
+            };
+            let bad = self.settings.appearance.level(theme::Level::Bad);
+            if self.editor_backdrop.is_none() {
+                // Taken before the editor window exists, so it shows the game, not the editor.
+                self.editor_backdrop = winapi::capture_screen().map(|(w, h, px)| {
+                    ctx.load_texture("editor-backdrop", egui::ColorImage::from_rgba_unmultiplied([w, h], &px), egui::TextureOptions::LINEAR)
+                });
+            }
+            let i = self.editing_style.min(self.settings.profiles.len());
+            let (o, title) = match i.checked_sub(1) {
+                None => (&mut self.settings.appearance.overlay, "Default".to_string()),
+                Some(i) => {
+                    let p = &mut self.settings.profiles[i];
+                    (&mut p.style, p.name.clone())
+                }
+            };
+            self.editor_open = editor::show(ctx, o, bad, &content, &title, self.editor_backdrop.as_ref());
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        let visible = !self.editor_open && self.overlay_visible();
+        let frame = overlay::Frame {
+            visible,
+            game_rect: pid.and(self.fg.as_ref()).map(|f| f.rect),
+            live,
+            frame_times: &frame_times,
+            recording_secs: self.fps.recording().map(|r| r.1),
+            alerts: &self.firing,
+        };
+        overlay::show(ctx, &self.history, &self.settings.appearance, &style, frame);
+        if visible || self.settings.overlay_enabled {
+            // Live values while shown; otherwise keep watching for a game coming to the front.
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
     fn tab_button(&mut self, ui: &mut egui::Ui, tab: Tab, name: &str) {
         if ui.selectable_label(self.tab == tab, name).clicked() {
             self.tab = tab;
@@ -254,21 +322,56 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// Runs every frame, also while the window is hidden in the tray (then `ui` does not run):
+    /// sensors, hotkeys, tray, saving, and the overlay and its editor.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.hide_on_start {
+            // eframe shows the window once its first frame is drawn; keep hiding it until that is past.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hide_on_start = ctx.cumulative_pass_nr() < 5;
+            ctx.request_repaint();
+        }
         self.refresh_foreground();
         self.drain_samples();
-        let ctx = ui.ctx().clone();
-        let autostart_before = self.autostart;
-        self.handle_tray(&ctx);
+        self.handle_tray(ctx);
         // Closing the window keeps Petrolium running in the tray; Quit in the tray menu exits.
         if self.tray.is_some() && !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
-        let firing = self.history.latest().map(|s| self.settings.alerts.firing(s)).unwrap_or_default();
+        self.firing = self.history.latest().map(|s| self.settings.alerts.firing(s)).unwrap_or_default();
 
-        let (style, active) = profiles::resolve(&self.settings.appearance.overlay, &self.settings.profiles, self.style_choice, self.game.as_deref());
-        let (style, active) = (style.clone(), active);
+        if std::mem::take(&mut self.restart_fps) {
+            let c = ctx.clone();
+            self.fps = fps::Fps::start(move || c.request_repaint());
+        }
+        if self.settings != self.saved {
+            if self.settings.appearance != self.saved.appearance {
+                theme::apply(ctx, &self.settings.appearance);
+            }
+            store::save("settings.json", &self.settings);
+            self.saved = self.settings.clone();
+        }
+        if self.autostart != self.autostart_applied {
+            match winapi::set_autostart(self.autostart) {
+                Ok(()) => self.autostart_applied = self.autostart,
+                Err(e) => {
+                    self.autostart = self.autostart_applied;
+                    self.note = e;
+                }
+            }
+        }
+        if let Some(t) = &self.tray {
+            t.sync(self.settings.overlay_enabled, self.settings.always_show, self.autostart);
+        }
+        self.overlay_and_editor(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let firing = self.firing.clone();
+        let (_, active) = profiles::resolve(&self.settings.appearance.overlay, &self.settings.profiles, self.style_choice, self.game.as_deref());
+        let active = active.clone();
 
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -287,7 +390,7 @@ impl eframe::App for App {
                 });
             });
             for msg in &firing {
-                ui.colored_label(self.settings.appearance.level(theme::Level::Bad), format!("⚠ {msg}"));
+                ui.colored_label(self.settings.appearance.level(theme::Level::Bad), format!("âš  {msg}"));
             }
         });
 
@@ -325,7 +428,7 @@ impl eframe::App for App {
                     ui.label(&self.note);
                 }
                 if self.bench.running() {
-                    ui.add(egui::ProgressBar::new(self.bench.progress()).text("Running… keep this window visible"));
+                    ui.add(egui::ProgressBar::new(self.bench.progress()).text("Runningâ€¦ keep this window visible"));
                     let mut finished = false;
                     if ui.button("Cancel").clicked() {
                         self.bench.cancel();
@@ -378,81 +481,24 @@ impl eframe::App for App {
             Tab::Alerts => {
                 let a = &mut self.settings.alerts;
                 ui.checkbox(&mut a.enabled, "Tell me when something goes over its limit");
-                ui.add(egui::Slider::new(&mut a.gpu_temp_c, 50.0..=100.0).text("GPU temp °C"));
+                ui.add(egui::Slider::new(&mut a.gpu_temp_c, 50.0..=100.0).text("GPU temp Â°C"));
                 ui.add(egui::Slider::new(&mut a.vram_pct, 50.0..=100.0).text("VRAM %"));
             }
         });
 
         if restart_fps {
-            self.fps = fps::Fps::start({
-                let c = ctx.clone();
-                move || c.request_repaint()
-            });
-        }
-
-        if self.settings != self.saved {
-            if self.settings.appearance != self.saved.appearance {
-                theme::apply(&ctx, &self.settings.appearance);
-            }
-            store::save("settings.json", &self.settings);
-            self.saved = self.settings.clone();
-        }
-
-        if self.autostart != autostart_before {
-            if let Err(e) = winapi::set_autostart(self.autostart) {
-                self.autostart = autostart_before;
-                self.note = e;
-            }
-        }
-        if let Some(t) = &self.tray {
-            t.sync(self.settings.overlay_enabled, self.settings.always_show, self.autostart);
-        }
-        let pid = self.game_pid();
-        let live = pid.and_then(|p| self.fps.live(p));
-        let frame_times = pid.map_or_else(Vec::new, |p| self.fps.frame_times(p, 180));
-        if !self.editor_open {
-            self.editor_backdrop = None;
-        }
-        if self.editor_open {
-            // Sample numbers so the preview is never empty.
-            let demo_frames: Vec<f32> = (0..180).map(|i| 6.9 + (i as f32 * 0.37).sin() * 0.8 + if i % 47 == 0 { 9.0 } else { 0.0 }).collect();
-            let snap = self.history.latest().cloned().unwrap_or_default();
-            let content = overlay::Content {
-                snap: &snap,
-                live: live.or(Some(fps::Live { fps: 144.0, frametime_ms: 6.9, low_1pct: 118.0 })),
-                frame_times: if frame_times.len() > 2 { &frame_times } else { &demo_frames },
-                recording_secs: None,
-                clock: Some(overlay::clock()),
-                alerts: &[],
-            };
-            let bad = self.settings.appearance.level(theme::Level::Bad);
-            if self.editor_backdrop.is_none() {
-                // Taken before the editor window exists, so it shows the game, not the editor.
-                self.editor_backdrop = winapi::capture_screen().map(|(w, h, px)| {
-                    ctx.load_texture("editor-backdrop", egui::ColorImage::from_rgba_unmultiplied([w, h], &px), egui::TextureOptions::LINEAR)
-                });
-            }
-            let i = self.editing_style.min(self.settings.profiles.len());
-            let (o, title) = match i.checked_sub(1) {
-                None => (&mut self.settings.appearance.overlay, "Default".to_string()),
-                Some(i) => {
-                    let p = &mut self.settings.profiles[i];
-                    (&mut p.style, p.name.clone())
-                }
-            };
-            self.editor_open = editor::show(&ctx, o, bad, &content, &title, self.editor_backdrop.as_ref());
-            ctx.request_repaint_after(Duration::from_millis(250));
-        } else if self.overlay_visible() {
-            let rect = pid.and(self.fg.as_ref()).map(|f| f.rect);
-            overlay::show(&ctx, &self.history, &self.settings.appearance, &style, &firing, rect, live, &frame_times, self.fps.recording().map(|r| r.1));
-            ctx.request_repaint_after(Duration::from_millis(250));
-        } else if self.settings.overlay_enabled {
-            // Keep watching for a game coming to the front.
-            ctx.request_repaint_after(Duration::from_millis(500));
+            self.restart_fps = true;
         }
     }
 
-    fn on_exit(&mut self) {
+    /// Every window is cleared to the overlay's see-through key color; the main window and the
+    /// editor paint over all of it, the overlay leaves it where nothing is drawn.
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        let k = overlay::KEY;
+        [k[0] as f32 / 255.0, k[1] as f32 / 255.0, k[2] as f32 / 255.0, 1.0]
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         store::save("settings.json", &self.settings);
     }
 }
@@ -465,12 +511,11 @@ fn main() -> eframe::Result {
     let background = std::env::args().any(|a| a == "--background");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_inner_size([1000.0, 640.0]).with_title("Petrolium").with_visible(!background),
-        // benchmark must not be capped at the monitor refresh rate
-        wgpu_options: {
-            let mut w = eframe::egui_wgpu::WgpuConfiguration::default();
-            w.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
-            w
-        },
+        // The benchmark must not be capped at the monitor refresh rate.
+        glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
+        // OpenGL draws through the window surface Windows' color key works on, which is what
+        // makes the overlay see-through; wgpu's Vulkan/DX12 swapchains bypass it.
+        renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
     eframe::run_native("Petrolium", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))

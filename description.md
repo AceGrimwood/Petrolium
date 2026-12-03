@@ -41,7 +41,7 @@ Other tools = confusing. Tiny graphs, no labels, settings everywhere. Petrolium 
 
 **FPS capture** — Petrolium runs a bundled copy of Intel PresentMon 2.6 (MIT licence, shipped next to it as `PresentMon-LICENSE.txt`) that reads the present events Windows already logs. Nothing is injected, so anti-cheat has nothing to object to. Windows lets only administrators and members of the local "Performance Log Users" group read those events: either run Petrolium as administrator, or press "Add me to Performance Log Users" in the Overlay tab once (one admin prompt; the group is found by its well-known SID, so it works on any Windows language), then sign out and back in. Without it, everything else works and FPS shows "n/a".
 
-**Overlay** — always-on-top, click-through, transparent window in the game's top-left corner, drawn like Afterburner's by default: no box, dark-outlined text, a clock, one line per group with the name colored (GPU and MEM green, CPU and RAM blue, FPS pink), orange values in aligned columns with small units, memory in MB, and a frame-time graph (flat = smooth, spikes = stutter). Every part can be switched off or recolored.
+**Overlay** — always-on-top, click-through, transparent window in the game's top-left corner, drawn like Afterburner's by default: no box, dark-outlined text, a clock, one line per group with the name colored (GPU and MEM green, CPU and RAM blue, FPS pink), orange values in aligned columns with small units, memory in MB, and a frame-time graph (flat = smooth, spikes = stutter). Every part can be switched off or recolored. Each stat can be shown as text, as a graph (last 60 s; frame time per frame), or both. "CPU usage per core" lists every core with its own name (CPU1, CPU2…; the prefix is editable), a chosen number of cores per line. The background is see-through (alpha 0) or solid. It appears and disappears instantly, without Windows' fade.
 
 **Overlay editor** — "Open overlay editor" (Overlay tab or tray menu, or start with `--overlay-editor`) opens a fullscreen editor over a dimmed screenshot of the game. Drag the overlay to where it should sit; drag stats by their handle into order; tick which to show; type a new name and pick a name color per stat (in grouped mode the whole group follows); set text size, value color, background, font, outline, units, grouping, graph and clock. Live preview with real values (sample FPS when no game is running). Esc or Done closes; everything saves automatically. Presets: Minimal, Detailed, Esports. Works over windowed / borderless games (not exclusive fullscreen — that needs DLL injection, which we refuse to do: anti-cheat risk).
 
@@ -65,7 +65,7 @@ No clock edit. No power limit. No voltage curve. No fan curve. Read-only, always
 
 ## Tech
 
-- Rust, `eframe`/`egui` (GPU-rendered UI, one binary).
+- Rust, `eframe`/`egui` (GPU-rendered UI, one binary), OpenGL renderer: the overlay is a layered window with a color key (black = see-through and click-through), which only works for windows drawn through their regular surface; wgpu's Vulkan/DX12 swapchains bypass the key. eframe skips `App::ui` while the main window is hidden, so everything that must run from the tray (sensors, hotkeys, overlay, editor, saving) lives in `App::logic`.
 - `nvml-wrapper` — NVML loaded at runtime from the NVIDIA driver, read-only calls only.
 - `sysinfo` — CPU / RAM.
 - Intel PresentMon 2.6 console (MIT), embedded and unpacked to `%APPDATA%\Petrolium`; run hidden in a job object so it never outlives Petrolium.

@@ -39,7 +39,10 @@ pub struct OverlayStyle {
     pub show_units: bool,
     /// One line per group (GPU, MEM, CPU, RAM, FPS) like Afterburner, instead of one line per stat.
     pub grouped: bool,
-    pub frametime_graph: bool,
+    /// How each stat appears, one per `Stat::ALL`.
+    pub modes: Vec<Show>,
+    /// Per-core CPU usage: how many cores share a line.
+    pub cores_per_line: usize,
     pub show_clock: bool,
     /// Dark edge around every letter so text reads on any background (Afterburner style).
     pub outline: bool,
@@ -60,7 +63,8 @@ impl Default for OverlayStyle {
             pos: [12.0, 12.0],
             show_units: true,
             grouped: true,
-            frametime_graph: true,
+            modes: Stat::ALL.iter().map(|s| default_mode(*s)).collect(),
+            cores_per_line: 4,
             show_clock: true,
             outline: true,
             labels: Vec::new(),
@@ -69,6 +73,40 @@ impl Default for OverlayStyle {
             value: [255, 150, 20, 255],
         }
     }
+}
+
+/// How a stat appears on the overlay.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+pub enum Show {
+    #[default]
+    Text,
+    Graph,
+    Both,
+}
+
+impl Show {
+    pub const ALL: [Show; 3] = [Show::Text, Show::Graph, Show::Both];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Show::Text => "Text",
+            Show::Graph => "Graph",
+            Show::Both => "Text + graph",
+        }
+    }
+
+    pub fn text(self) -> bool {
+        self != Show::Graph
+    }
+
+    pub fn graph(self) -> bool {
+        self != Show::Text
+    }
+}
+
+/// Afterburner shows frame time as a graph, everything else as text.
+pub fn default_mode(s: Stat) -> Show {
+    if s == Stat::FrameTime { Show::Both } else { Show::Text }
 }
 
 /// Afterburner's colors: GPU and memory green, CPU and RAM blue, frame rate pink.
@@ -86,6 +124,10 @@ impl OverlayStyle {
         self.labels.get(s.index()).map(String::as_str).filter(|l| !l.trim().is_empty()).unwrap_or_else(|| crate::overlay::short(s))
     }
 
+    pub fn mode(&self, s: Stat) -> Show {
+        self.modes.get(s.index()).copied().unwrap_or_else(|| default_mode(s))
+    }
+
     pub fn label_color(&self, s: Stat) -> Rgba {
         self.label_colors.get(s.index()).copied().unwrap_or_else(|| default_label_color(s))
     }
@@ -96,7 +138,11 @@ impl OverlayStyle {
         while self.label_colors.len() < Stat::ALL.len() {
             self.label_colors.push(default_label_color(Stat::ALL[self.label_colors.len()]));
         }
+        while self.modes.len() < Stat::ALL.len() {
+            self.modes.push(default_mode(Stat::ALL[self.modes.len()]));
+        }
         self.font_size = self.font_size.clamp(8.0, 48.0);
+        self.cores_per_line = self.cores_per_line.clamp(1, 32);
     }
 }
 

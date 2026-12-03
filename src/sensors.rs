@@ -30,6 +30,9 @@ pub struct Snapshot {
     pub ram_total_gb: Option<f32>,
     pub cpu_usage: Option<f32>,
     pub cpu_mhz: Option<f32>,
+    /// Usage of each logical core, in order.
+    #[serde(default)]
+    pub cpu_cores: Vec<f32>,
     /// Frame rate of the game in front, from PresentMon; filled in by the UI, not the sampler.
     pub fps: Option<f32>,
     pub frametime_ms: Option<f32>,
@@ -105,6 +108,7 @@ impl Sampler {
         self.sys.refresh_memory();
         s.cpu_usage = Some(self.sys.global_cpu_usage());
         let cpus = self.sys.cpus();
+        s.cpu_cores = cpus.iter().map(|c| c.cpu_usage()).collect();
         if !cpus.is_empty() {
             s.cpu_mhz = Some(cpus.iter().map(|c| c.frequency() as f32).sum::<f32>() / cpus.len() as f32);
         }
@@ -148,14 +152,15 @@ pub enum Stat {
     Fps1Low,
     VramMb,
     RamMb,
+    CpuCores,
 }
 
 impl Stat {
     /// New stats go at the end: saved per-stat colors and labels are stored by this position.
-    pub const ALL: [Stat; 16] = [
+    pub const ALL: [Stat; 17] = [
         Stat::GpuTemp, Stat::GpuUsage, Stat::CoreClock, Stat::MemClock, Stat::Vram, Stat::Fan,
         Stat::Power, Stat::PowerLimit, Stat::CpuUsage, Stat::CpuClock, Stat::Ram,
-        Stat::Fps, Stat::FrameTime, Stat::Fps1Low, Stat::VramMb, Stat::RamMb,
+        Stat::Fps, Stat::FrameTime, Stat::Fps1Low, Stat::VramMb, Stat::RamMb, Stat::CpuCores,
     ];
 
     /// Overlay row this stat belongs to in the grouped (Afterburner) layout.
@@ -163,7 +168,7 @@ impl Stat {
         match self {
             Stat::GpuTemp | Stat::GpuUsage | Stat::CoreClock | Stat::Fan | Stat::Power | Stat::PowerLimit => "GPU",
             Stat::MemClock | Stat::Vram | Stat::VramMb => "MEM",
-            Stat::CpuUsage | Stat::CpuClock => "CPU",
+            Stat::CpuUsage | Stat::CpuClock | Stat::CpuCores => "CPU",
             Stat::Ram | Stat::RamMb => "RAM",
             Stat::Fps | Stat::FrameTime | Stat::Fps1Low => "FPS",
         }
@@ -186,7 +191,7 @@ impl Stat {
     /// Fixed top of a graph's Y axis, or `None` to scale to the data.
     pub fn fixed_max(self) -> Option<f32> {
         match self {
-            Stat::GpuTemp | Stat::GpuUsage | Stat::Vram | Stat::Fan | Stat::PowerLimit | Stat::CpuUsage | Stat::Ram => Some(100.0),
+            Stat::GpuTemp | Stat::GpuUsage | Stat::Vram | Stat::Fan | Stat::PowerLimit | Stat::CpuUsage | Stat::Ram | Stat::CpuCores => Some(100.0),
             _ => None,
         }
     }
@@ -209,6 +214,7 @@ impl Stat {
             Stat::Fps1Low => "1% low",
             Stat::VramMb => "VRAM used (MB)",
             Stat::RamMb => "RAM used (MB)",
+            Stat::CpuCores => "CPU usage per core",
         }
     }
 
@@ -217,7 +223,7 @@ impl Stat {
             Stat::GpuTemp => "°C",
             Stat::CoreClock | Stat::MemClock | Stat::CpuClock => " MHz",
             Stat::Power => " W",
-            Stat::GpuUsage | Stat::Vram | Stat::Fan | Stat::PowerLimit | Stat::CpuUsage | Stat::Ram => "%",
+            Stat::GpuUsage | Stat::Vram | Stat::Fan | Stat::PowerLimit | Stat::CpuUsage | Stat::Ram | Stat::CpuCores => "%",
             Stat::Fps => " FPS",
             Stat::FrameTime => " ms",
             Stat::Fps1Low => " FPS",
@@ -243,6 +249,8 @@ impl Stat {
             Stat::Fps1Low => s.fps_1pct_low,
             Stat::VramMb => s.vram_used_mb,
             Stat::RamMb => s.ram_used_gb.map(|g| g * 1024.0),
+            // One number for cards and graphs: the busiest core.
+            Stat::CpuCores => s.cpu_cores.iter().copied().reduce(f32::max),
         }
     }
 

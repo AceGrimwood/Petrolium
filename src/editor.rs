@@ -3,7 +3,7 @@
 
 use crate::overlay::{self, Content, Preset};
 use crate::sensors::Stat;
-use crate::theme::{OverlayStyle, Rgba, color, default_label_color};
+use crate::theme::{OverlayStyle, Rgba, Show, color, default_label_color};
 use eframe::egui::{self, Color32, Context, Id, Rect, Sense, Stroke, Ui, Vec2, ViewportBuilder, ViewportId};
 
 /// Moves the stat at `from` so it ends up at position `to` (counted before the move).
@@ -94,7 +94,7 @@ pub fn show(ctx: &Context, o: &mut OverlayStyle, bad: Color32, content: &Content
                         }
                     });
                     ui.add_space(6.0);
-                    ui.strong("Stats: drag the handle to reorder, tick to show, type a name, pick a color");
+                    ui.strong("Stats: drag the handle to reorder, tick to show, type a name, pick a color, choose text or graph");
                     stat_list(ui, o);
                     ui.add_space(6.0);
                     ui.strong("Look");
@@ -103,13 +103,13 @@ pub fn show(ctx: &Context, o: &mut OverlayStyle, bad: Color32, content: &Content
                         color_button(ui, &mut o.value);
                         ui.label("Values");
                         color_button(ui, &mut o.bg);
-                        ui.label("Background (alpha 0 = none, like Afterburner)");
+                        ui.label("Background (alpha 0 = see-through like Afterburner, above 0 = solid)");
                     });
                     ui.checkbox(&mut o.outline, "Dark outline around text");
                     ui.checkbox(&mut o.mono, "Monospace font");
                     ui.checkbox(&mut o.show_units, "Units (°C, %, MB…)");
                     ui.checkbox(&mut o.grouped, "One line per group (GPU, MEM, CPU, RAM, FPS)");
-                    ui.checkbox(&mut o.frametime_graph, "Frame-time graph");
+                    ui.add(egui::Slider::new(&mut o.cores_per_line, 1..=16).text("CPU cores per line"));
                     ui.checkbox(&mut o.show_clock, "Clock");
                     ui.horizontal(|ui| {
                         ui.label("Position from the game's corner (px):");
@@ -159,6 +159,12 @@ fn stat_list(ui: &mut Ui, o: &mut OverlayStyle) {
             if o.label_colors[idx] != default_label_color(stat) && ui.small_button("default").clicked() {
                 o.label_colors[idx] = default_label_color(stat);
             }
+            let mode = &mut o.modes[idx];
+            egui::ComboBox::from_id_salt(("mode", idx)).width(100.0).selected_text(mode.name()).show_ui(ui, |ui| {
+                for m in Show::ALL {
+                    ui.selectable_value(mode, m, m.name());
+                }
+            });
             ui.label(egui::RichText::new(stat.label()).color(if i < shown { ui.visuals().text_color() } else { ui.visuals().weak_text_color() }));
             handle
         });
