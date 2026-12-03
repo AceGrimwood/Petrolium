@@ -86,6 +86,8 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
 /// What the overlay tab edits besides the default style.
 pub struct OverlayEdit<'a> {
     pub on: &'a mut bool,
+    pub auto_show: &'a mut bool,
+    pub autostart: &'a mut bool,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
     pub editing: &'a mut usize,
@@ -97,6 +99,8 @@ pub struct OverlayEdit<'a> {
 pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, e: OverlayEdit) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.checkbox(e.on, "Show overlay on screen");
+        ui.checkbox(e.auto_show, "Show it automatically while a profile's game is in front");
+        ui.checkbox(e.autostart, "Start Petrolium with Windows (hidden in the tray)");
         ui.label("Click-through and always on top. Works over windowed and borderless games, not exclusive fullscreen.");
         ui.label("Hotkeys: Ctrl+Alt+O shows/hides it. Ctrl+Alt+P cycles Auto, Default, then each profile.");
         if !e.hotkey_error.is_empty() {
@@ -165,6 +169,15 @@ fn overlay_style(ui: &mut Ui, o: &mut OverlayStyle) {
         }
     });
     ui.label("Order = the order you ticked them. Untick and re-tick to move a stat to the bottom.");
+    ui.collapsing("Rename rows", |ui| {
+        o.labels.resize(Stat::ALL.len(), String::new());
+        for stat in o.stats.clone() {
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut o.labels[stat.index()]).hint_text(crate::overlay::short(stat)).desired_width(160.0));
+                ui.label(stat.label());
+            });
+        }
+    });
 
     ui.add_space(8.0);
     ui.heading("Look");

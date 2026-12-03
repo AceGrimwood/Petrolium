@@ -35,6 +35,8 @@ pub struct OverlayStyle {
     pub width: f32,
     pub pos: [f32; 2],
     pub show_units: bool,
+    /// Custom row names, one per `Stat::ALL`; empty = built-in name.
+    pub labels: Vec<String>,
     pub bg: Rgba,
     pub label: Rgba,
     pub value: Rgba,
@@ -48,10 +50,18 @@ impl Default for OverlayStyle {
             width: 210.0,
             pos: [20.0, 20.0],
             show_units: true,
+            labels: Vec::new(),
             bg: [0, 0, 0, 120],
             label: [235, 235, 235, 255],
             value: [255, 150, 0, 255],
         }
+    }
+}
+
+impl OverlayStyle {
+    /// The row name for a stat: the user's text if set, else the built-in short name.
+    pub fn label(&self, s: Stat) -> &str {
+        self.labels.get(s.index()).map(String::as_str).filter(|l| !l.trim().is_empty()).unwrap_or_else(|| crate::overlay::short(s))
     }
 }
 
@@ -237,6 +247,17 @@ mod tests {
         let a: Appearance = serde_json::from_str(r#"{"ui_scale":1.5}"#).unwrap();
         assert_eq!(a.ui_scale, 1.5);
         assert_eq!(a.accent, Appearance::default().accent);
+    }
+
+    #[test]
+    fn custom_overlay_label_falls_back_to_default_when_blank() {
+        let mut o = OverlayStyle::default();
+        assert_eq!(o.label(Stat::Fan), "Fan");
+        o.labels = vec![String::new(); Stat::ALL.len()];
+        o.labels[Stat::Fan.index()] = "Case fan".into();
+        assert_eq!(o.label(Stat::Fan), "Case fan");
+        o.labels[Stat::Fan.index()] = "  ".into();
+        assert_eq!(o.label(Stat::Fan), "Fan");
     }
 
     #[test]

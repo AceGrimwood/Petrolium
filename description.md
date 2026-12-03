@@ -39,13 +39,15 @@ Other tools = confusing. Tiny graphs, no labels, settings everywhere. Petrolium 
 | CPU temp | no unprivileged Windows API | n/a |
 | Frame rate / frame time | needs ETW present events (PresentMon-style) | later; benchmark has its own FPS |
 
-**Overlay** — always-on-top, click-through, transparent window with the stats you pick. Presets: Minimal, Detailed, Esports. Works over windowed / borderless games (not exclusive fullscreen — that needs DLL injection, which we refuse to do: anti-cheat risk). Per-game profiles: each profile is a full overlay style tied to a program (e.g. `game.exe`) and applies automatically while that program is the foreground window; otherwise the Default style is used. Global hotkeys (no admin needed): Ctrl+Alt+O shows/hides the overlay, Ctrl+Alt+P cycles Auto, Default, then each profile (pinning a style).
+**Overlay** — always-on-top, click-through, transparent window with the stats you pick. Presets: Minimal, Detailed, Esports. Works over windowed / borderless games (not exclusive fullscreen — that needs DLL injection, which we refuse to do: anti-cheat risk). Per-game profiles: each profile is a full overlay style tied to a program (e.g. `game.exe`) and applies automatically while that program is the foreground window; otherwise the Default style is used. With "auto-show" on (default) the overlay also appears by itself while a profile's program is in front and hides when you leave it; Ctrl+Alt+O hides it until the foreground program changes. Row names are editable ("Rename rows"). Global hotkeys (no admin needed): Ctrl+Alt+O shows/hides the overlay, Ctrl+Alt+P cycles Auto, Default, then each profile (pinning a style).
 
 **Benchmark** — built in, no extra app. Renders a fixed GPU-heavy scene for 30 s while sampling sensors. Reports FPS avg / 1% low / min / max, temp, power, throttle events. Saves past runs and compares against the previous one. Same scene every time, so runs are comparable on one machine (not across machines or against other tools).
 
 **Appearance** — default look is MSI Afterburner (dark grey, red graphs on black). Five themes (Afterburner, Dark, Light, Midnight, Terminal), then everything is editable: UI scale, font size, corner rounding, 8 UI colors, graph height / time window / line width / fill / background / grid, a line color per stat, and full overlay styling (stats, text size, width, position, units, colors). Saved automatically; "Reset everything" restores defaults.
 
 **History** — a session is recorded while the app is open (1 sample/s, last hour in memory). Shown as a graph over the recorded time. CSV export button.
+
+**Tray & startup** — closing the window keeps Petrolium running in the notification area (needed for auto-show). Tray menu: Open, Show overlay, Auto-show with games, Start with Windows, Quit. "Start with Windows" adds a per-user Run entry that launches hidden in the tray (`--background`). Only one instance runs; launching again opens the existing window.
 
 **Alerts** — "tell me if temp > X." Off by default. Shown as a banner in-app and on the overlay.
 
@@ -73,7 +75,8 @@ src/theme.rs      appearance model, themes, egui styling
 src/customize.rs  Appearance + overlay settings tabs
 src/overlay.rs    overlay window + presets
 src/profiles.rs   per-game overlay styles, auto/pinned choice
-src/winapi.rs     global hotkeys + foreground program (raw Win32 calls)
+src/winapi.rs     hotkeys, foreground program, autostart, single instance (raw Win32)
+src/tray.rs       notification-area icon + menu
 src/benchmark.rs  scene, run, stats, saved runs
 src/alerts.rs     threshold checks
 src/store.rs      JSON persistence

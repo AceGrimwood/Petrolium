@@ -35,7 +35,7 @@ impl Preset {
     }
 }
 
-fn short(s: Stat) -> &'static str {
+pub fn short(s: Stat) -> &'static str {
     match s {
         Stat::GpuTemp => "GPU temp",
         Stat::GpuUsage => "GPU use",
@@ -84,7 +84,7 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
                 let unit = if o.show_units { stat.unit() } else { "" };
                 let v = crate::words::fmt(stat.value(s), unit);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(short(*stat)).size(o.font_size).color(color(o.label)));
+                    ui.label(RichText::new(o.label(*stat)).size(o.font_size).color(color(o.label)));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(RichText::new(v).size(o.font_size).strong().color(color(o.value)));
                     });

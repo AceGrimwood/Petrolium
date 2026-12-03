@@ -43,6 +43,11 @@ fn matching(profiles: &[Profile], exe: Option<&str>) -> Option<usize> {
     profiles.iter().position(|p| !p.exe.is_empty() && p.exe.eq_ignore_ascii_case(exe))
 }
 
+/// Does this foreground program belong to a profile (i.e. is it a game we know)?
+pub fn is_game(profiles: &[Profile], exe: Option<&str>) -> bool {
+    matching(profiles, exe).is_some()
+}
+
 /// The style to draw and a label saying why.
 pub fn resolve<'a>(default: &'a OverlayStyle, profiles: &'a [Profile], choice: Choice, game: Option<&str>) -> (&'a OverlayStyle, String) {
     let (idx, auto) = match choice {
@@ -71,6 +76,14 @@ mod tests {
         assert_eq!(resolve(&d, &ps, Choice::Auto, Some("game.EXE")).1, "B (auto)");
         assert_eq!(resolve(&d, &ps, Choice::Auto, Some("other.exe")).1, "Default (auto)");
         assert_eq!(resolve(&d, &ps, Choice::Auto, None).1, "Default (auto)");
+    }
+
+    #[test]
+    fn is_game_only_for_profile_programs() {
+        let ps = [prof("A", "a.exe")];
+        assert!(is_game(&ps, Some("A.EXE")));
+        assert!(!is_game(&ps, Some("b.exe")));
+        assert!(!is_game(&ps, None));
     }
 
     #[test]

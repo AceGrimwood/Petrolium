@@ -8,6 +8,7 @@ mod profiles;
 mod sensors;
 mod store;
 mod theme;
+mod tray;
 mod winapi;
 mod words;
 
@@ -15,12 +16,20 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::sync::mpsc::Receiver;
 
-#[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
     appearance: theme::Appearance,
     alerts: alerts::Alerts,
     profiles: Vec<profiles::Profile>,
+    /// Show the overlay by itself while a profile's program is in front.
+    auto_show: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), auto_show: true }
+    }
 }
 
 #[derive(PartialEq)]
@@ -43,7 +52,14 @@ struct App {
     /// What is on disk / applied, to notice changes.
     saved: Settings,
     scale_edit: f32,
+    /// Overlay switched on by hand.
     overlay_on: bool,
+    /// Hotkey hid an auto-shown overlay; cleared when the foreground program changes.
+    auto_suppressed: bool,
+    /// Mirrors the Windows startup list.
+    autostart: bool,
+    tray: Option<tray::Tray>,
+    quitting: bool,
     hotkeys: Receiver<winapi::Hotkey>,
     hotkey_error: String,
     /// Last program seen in the foreground other than Petrolium itself.
@@ -60,6 +76,8 @@ struct App {
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let tray_ctx = cc.egui_ctx.clone();
+        let tray = tray::Tray::new(move || tray_ctx.request_repaint()).map_err(|e| eprintln!("tray: {e}")).ok();
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = cc.egui_ctx.clone();
         let gpu_name = sensors::spawn(tx, move || ctx.request_repaint()).unwrap_or_else(|| "No NVIDIA GPU found".into());
@@ -79,6 +97,10 @@ impl App {
             saved: settings.clone(),
             settings,
             overlay_on: false,
+            auto_suppressed: false,
+            autostart: winapi::autostart_enabled(),
+            tray,
+            quitting: false,
             hotkeys,
             hotkey_error,
             game: None,
@@ -97,13 +119,52 @@ impl App {
             self.history.push(s);
             // Once per sample is often enough to notice a game starting.
             if let Some(exe) = winapi::foreground_exe().filter(|e| !e.eq_ignore_ascii_case("petrolium.exe")) {
-                self.game = Some(exe);
+                if self.game.as_deref() != Some(&exe) {
+                    self.auto_suppressed = false;
+                    self.game = Some(exe);
+                }
             }
         }
         while let Ok(h) = self.hotkeys.try_recv() {
             match h {
-                winapi::Hotkey::ToggleOverlay => self.overlay_on = !self.overlay_on,
+                winapi::Hotkey::ToggleOverlay => self.toggle_overlay(),
                 winapi::Hotkey::CycleProfile => self.style_choice = self.style_choice.next(self.settings.profiles.len()),
+            }
+        }
+    }
+
+    /// Is the overlay on screen right now?
+    fn overlay_visible(&self) -> bool {
+        self.overlay_on || (self.settings.auto_show && !self.auto_suppressed && profiles::is_game(&self.settings.profiles, self.game.as_deref()))
+    }
+
+    /// Flip what the user sees: hides an auto-shown overlay until the foreground program changes.
+    fn toggle_overlay(&mut self) {
+        if self.overlay_visible() {
+            self.overlay_on = false;
+            self.auto_suppressed = true;
+        } else {
+            self.overlay_on = true;
+        }
+    }
+
+    fn handle_tray(&mut self, ctx: &egui::Context) {
+        let Some(tray) = &self.tray else { return };
+        let actions: Vec<_> = tray.actions.try_iter().collect();
+        for a in actions {
+            match a {
+                tray::Action::Open => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                tray::Action::ToggleOverlay => self.toggle_overlay(),
+                tray::Action::ToggleAutoShow => self.settings.auto_show = !self.settings.auto_show,
+                tray::Action::ToggleAutostart => self.autostart = !self.autostart,
+                tray::Action::Quit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
     }
@@ -119,6 +180,13 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_samples();
         let ctx = ui.ctx().clone();
+        let autostart_before = self.autostart;
+        self.handle_tray(&ctx);
+        // Closing the window keeps Petrolium running in the tray; Quit in the tray menu exits.
+        if self.tray.is_some() && !self.quitting && ctx.input(|i| i.viewport().close_requested()) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
         let firing = self.history.latest().map(|s| self.settings.alerts.firing(s)).unwrap_or_default();
 
         let (style, active) = profiles::resolve(&self.settings.appearance.overlay, &self.settings.profiles, self.style_choice, self.game.as_deref());
@@ -152,6 +220,8 @@ impl eframe::App for App {
                 &mut self.settings.appearance,
                 customize::OverlayEdit {
                     on: &mut self.overlay_on,
+                    auto_show: &mut self.settings.auto_show,
+                    autostart: &mut self.autostart,
                     profiles: &mut self.settings.profiles,
                     editing: &mut self.editing_style,
                     active: &active,
@@ -225,7 +295,17 @@ impl eframe::App for App {
             self.saved = self.settings.clone();
         }
 
-        if self.overlay_on {
+        if self.autostart != autostart_before {
+            if let Err(e) = winapi::set_autostart(self.autostart) {
+                self.autostart = autostart_before;
+                self.note = e;
+            }
+        }
+        let visible = self.overlay_visible();
+        if let Some(t) = &self.tray {
+            t.sync(visible, self.settings.auto_show, self.autostart);
+        }
+        if visible {
             overlay::show(&ctx, &self.history, &self.settings.appearance, &style, &firing);
         }
     }
@@ -236,8 +316,13 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result {
+    if !winapi::claim_single_instance() {
+        return Ok(());
+    }
+    // Windows startup launches us with --background: tray only, no window.
+    let background = std::env::args().any(|a| a == "--background");
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1000.0, 640.0]).with_title("Petrolium"),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1000.0, 640.0]).with_title("Petrolium").with_visible(!background),
         // benchmark must not be capped at the monitor refresh rate
         wgpu_options: {
             let mut w = eframe::egui_wgpu::WgpuConfiguration::default();
