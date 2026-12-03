@@ -321,15 +321,17 @@ pub struct Frame<'a> {
     pub alerts: &'a [String],
 }
 
-/// Shows or hides the click-through overlay window. Once created, the window is kept and only
-/// hidden, and Windows' show/hide animation is off: it appears the moment a game comes to the front.
+/// Set while the overlay window may fail to be created, so the crash log skips that panic.
+pub static CREATING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Shows or hides the click-through overlay window. The window is created hidden at start and
+/// kept (only hidden), and Windows' show/hide animation is off: it appears the moment a game
+/// comes to the front.
 pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, fr: Frame) {
     let created_key = egui::Id::new("overlay-created");
     let created = ctx.data(|d| d.get_temp::<bool>(created_key)).unwrap_or(false);
-    if !fr.visible && !created {
-        return;
-    }
-    let Some(snap) = history.latest() else { return };
+    let empty = Snapshot::default();
+    let snap = history.latest().unwrap_or(&empty);
     let z = ctx.zoom_factor();
     let ppp = ctx.pixels_per_point();
     let pos = match fr.game_rect {
@@ -351,7 +353,12 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
         .with_inner_size(size);
     let content = Content { snap, history: Some(history), live: fr.live, frame_times: fr.frame_times, recording_secs: fr.recording_secs, clock: o.show_clock.then(clock), alerts: fr.alerts };
     let bad = a.level(Level::Bad);
-    ctx.show_viewport_immediate(ViewportId::from_hash_of("overlay"), builder, |ctx, _| {
+    // eframe can create a window only inside its event handlers. While Petrolium's own window is
+    // hidden or minimized it runs frames outside them, and creating the overlay then panics
+    // ("the user callback was never called"). Catch that and try again next frame; created once
+    // at start, the window is kept and this does not recur.
+    CREATING.store(!created, std::sync::atomic::Ordering::Relaxed);
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ctx.show_viewport_immediate(ViewportId::from_hash_of("overlay"), builder, |ctx, _| {
         // Created hidden; shown only once the key color and no-animation are set on it.
         let ready_key = egui::Id::new("overlay-ready");
         let ready = ctx.data(|d| d.get_temp::<bool>(ready_key)).unwrap_or(false) || crate::winapi::prepare_overlay(TITLE, KEY);
@@ -388,7 +395,8 @@ pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, 
                 ui.ctx().request_repaint();
             }
         });
-    });
+    })));
+    CREATING.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[cfg(test)]

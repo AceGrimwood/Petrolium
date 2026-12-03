@@ -96,6 +96,8 @@ pub struct OverlayEdit<'a> {
     /// Programs with a window open right now.
     pub open_programs: &'a [String],
     pub autostart: &'a mut bool,
+    /// Programs the overlay appears over.
+    pub games: &'a mut Vec<String>,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
     pub editing: &'a mut usize,
@@ -158,15 +160,13 @@ fn fps_section(ui: &mut Ui, a: &Appearance, e: &mut OverlayEdit) {
         ui.label(e.note.as_str());
     }
     if !e.rendering.is_empty() {
-        ui.label("Programs drawing frames now (fullscreen ones count as games automatically; make a profile for windowed games):");
+        ui.label("Programs drawing frames now (fullscreen ones count as games automatically; add windowed games):");
         egui::Grid::new("rendering").striped(true).show(ui, |ui| {
             for (_, exe, fps) in e.rendering {
                 ui.label(exe);
                 ui.label(format!("{fps:.0} FPS"));
-                let known = e.profiles.iter().any(|p| p.exe.eq_ignore_ascii_case(exe));
-                if !known && ui.button("Make profile").clicked() {
-                    e.profiles.push(Profile { name: exe.trim_end_matches(".exe").to_string(), exe: exe.clone(), style: a.overlay.clone() });
-                    *e.editing = e.profiles.len();
+                if !crate::profiles::is_game(e.games, e.profiles, Some(exe)) && ui.button("Add as game").clicked() {
+                    e.games.push(exe.clone());
                 }
                 ui.end_row();
             }
@@ -180,7 +180,7 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
         ui.checkbox(e.always_show, "Always show it, also when no game is in front");
         ui.checkbox(e.busy_windows, "Guess windowed games too: any program drawing 24+ FPS, except browsers and media apps (off: only fullscreen games and your list)");
         ui.checkbox(e.autostart, if cfg!(windows) { "Start Petrolium with Windows (hidden in the tray)" } else { "Start Petrolium when you sign in" });
-        ui.label("A game is a program drawing frames that fills its screen, or one on your list below (Profiles). The overlay sits in its top-left corner.");
+        ui.label("A game is a program drawing frames that fills its screen, or one on your Games list below. The overlay sits in its top-left corner.");
         ui.label("Works over windowed and borderless games, not exclusive fullscreen.");
         ui.label("Hotkeys: Ctrl+Alt+O on/off. Ctrl+Alt+P cycles Auto, Default, then each profile. Ctrl+Alt+B records a benchmark of the game.");
         if !e.hotkey_error.is_empty() {
@@ -195,20 +195,34 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
         fps_section(ui, a, &mut e);
         ui.add_space(8.0);
 
-        ui.heading("Profiles");
+        ui.heading("Games");
+        ui.label("The overlay always shows over these when they are in front, windowed or not.");
         ui.horizontal(|ui| {
-            ui.label("Add an open window as a game:");
+            ui.label("Add an open window:");
             egui::ComboBox::from_id_salt("add-open").selected_text("Choose a program").show_ui(ui, |ui| {
-                let fresh: Vec<&String> = e.open_programs.iter().filter(|x| !e.profiles.iter().any(|p| p.exe.eq_ignore_ascii_case(x))).collect();
+                let fresh: Vec<String> = e.open_programs.iter().filter(|x| !crate::profiles::is_game(e.games, e.profiles, Some(x))).cloned().collect();
                 for exe in fresh {
-                    if ui.selectable_label(false, exe).clicked() {
-                        e.profiles.push(Profile { name: exe.trim_end_matches(".exe").to_string(), exe: exe.clone(), style: a.overlay.clone() });
-                        *e.editing = e.profiles.len();
+                    if ui.selectable_label(false, &exe).clicked() {
+                        e.games.push(exe);
                     }
                 }
             });
         });
-        ui.label("Auto uses a profile while its program is the foreground window; otherwise the Default style.");
+        let mut remove = None;
+        ui.horizontal_wrapped(|ui| {
+            for (i, g) in e.games.iter().enumerate() {
+                if ui.button(format!("{g}  ✕")).on_hover_text("Remove from the list").clicked() {
+                    remove = Some(i);
+                }
+            }
+        });
+        if let Some(i) = remove {
+            e.games.remove(i);
+        }
+        ui.add_space(8.0);
+
+        ui.heading("Look");
+        ui.label("Every game uses the Default look. Optional: a profile gives one program its own look (Auto picks it while that program is in front).");
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(e.editing, 0, "Default");
             for (i, p) in e.profiles.iter().enumerate() {

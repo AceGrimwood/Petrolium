@@ -39,6 +39,9 @@ use std::time::{Duration, Instant};
 struct Settings {
     appearance: theme::Appearance,
     alerts: alerts::Alerts,
+    /// Programs the overlay appears over, by file name (e.g. `javaw.exe`), in the default style.
+    games: Vec<String>,
+    /// Programs with their own overlay style.
     profiles: Vec<profiles::Profile>,
     /// Master switch (Ctrl+Alt+O): the overlay appears over games.
     overlay_enabled: bool,
@@ -72,12 +75,21 @@ impl Settings {
             p.style.repair();
         }
         self.appearance.overlay.repair();
+        // "Add as a game" used to make a profile copying the default style: those are plain games.
+        let default = self.appearance.overlay.clone();
+        let (plain, own): (Vec<_>, Vec<_>) = std::mem::take(&mut self.profiles).into_iter().partition(|p| !p.exe.trim().is_empty() && p.style == default);
+        self.profiles = own;
+        for p in plain {
+            if !self.games.iter().any(|g| g.eq_ignore_ascii_case(&p.exe)) {
+                self.games.push(p.exe);
+            }
+        }
     }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, overlay_version: OVERLAY_VERSION }
+        Self { appearance: Default::default(), alerts: Default::default(), games: Vec::new(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, overlay_version: OVERLAY_VERSION }
     }
 }
 
@@ -157,6 +169,8 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = cc.egui_ctx.clone();
         let mut settings: Settings = store::load("settings.json");
+        // Kept as loaded: if upgrading changes anything, the first frame saves it.
+        let loaded = settings.clone();
         settings.appearance.repair();
         if settings.overlay_version < OVERLAY_VERSION {
             // upgrade() restyles the overlay: keep the file as it was, so nothing is lost for good.
@@ -181,7 +195,7 @@ impl App {
             tab: Tab::Dashboard,
             selected: sensors::Stat::GpuTemp,
             scale_edit: settings.appearance.ui_scale,
-            saved: settings.clone(),
+            saved: loaded,
             settings,
             fps,
             fg: None,
@@ -256,7 +270,7 @@ impl App {
         let capturing = self.fps.status() == fps::Status::Running && !self.fps.stalled();
         let rendering = capturing.then(|| self.fps.rendering().contains(&f.pid));
         let busy = capturing && self.settings.busy_windows && self.fps.live(f.pid).is_some_and(|l| l.fps >= MIN_GAME_FPS);
-        profiles::game_in_front(&self.settings.profiles, f.exe.as_deref(), f.covers_monitor, rendering, busy).then_some(f.pid)
+        profiles::game_in_front(&self.settings.games, &self.settings.profiles, f.exe.as_deref(), f.covers_monitor, rendering, busy).then_some(f.pid)
     }
 
     /// The last game found stays the game: switched back to, it shows at once, before it draws
@@ -542,6 +556,7 @@ impl eframe::App for App {
                     busy_windows: &mut self.settings.busy_windows,
                     open_programs: &self.open_programs.1,
                     autostart: &mut self.autostart,
+                    games: &mut self.settings.games,
                     profiles: &mut self.settings.profiles,
                     editing: &mut self.editing_style,
                     active: &active,
@@ -643,6 +658,9 @@ fn main() -> eframe::Result {
     // The window app has no console: keep the reason for a crash where it can be found.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if overlay::CREATING.load(std::sync::atomic::Ordering::Relaxed) {
+            return; // caught and retried (see overlay::show)
+        }
         let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let text = format!("v{} at unix {when}: {info}
 {}
@@ -676,6 +694,20 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profiles_copying_the_default_become_plain_games() {
+        let mut s = Settings::default();
+        s.upgrade();
+        let copy = profiles::Profile { name: "javaw".into(), exe: "javaw.exe".into(), style: s.appearance.overlay.clone() };
+        let mut own = profiles::Profile { name: "Other".into(), exe: "other.exe".into(), style: s.appearance.overlay.clone() };
+        own.style.font_size += 4.0;
+        s.profiles = vec![copy, own];
+        s.upgrade();
+        assert_eq!(s.games, ["javaw.exe"]);
+        assert_eq!(s.profiles.len(), 1);
+        assert_eq!(s.profiles[0].exe, "other.exe");
+    }
     use sensors::Stat;
 
     #[test]
