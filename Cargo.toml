@@ -24,3 +24,16 @@ libc = "0.2.191"
 
 [build-dependencies]
 winresource = "0.1.34"
+
+# Debian/Ubuntu package: `cargo deb` (see RELEASING.md).
+[package.metadata.deb]
+maintainer = "AceGrimwood <noreply@github.com>"
+section = "utils"
+priority = "optional"
+depends = "$auto, libgl1, libxkbcommon0"
+extended-description = "Read-only GPU/CPU monitor and in-game overlay. A replacement for the monitoring side of MSI Afterburner."
+assets = [
+    ["target/release/petrolium", "usr/bin/", "755"],
+    ["packaging/petrolium.desktop", "usr/share/applications/", "644"],
+    ["icon.png", "usr/share/icons/hicolor/64x64/apps/petrolium.png", "644"],
+]

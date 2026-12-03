@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Petrolium
+Comment=GPU and CPU monitor with an in-game overlay
+Exec=petrolium
+Icon=petrolium
+Categories=Utility;System;Monitor;
+Terminal=false

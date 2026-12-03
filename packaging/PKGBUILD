@@ -1,0 +1,15 @@
+# Packages the already built binary: scripts/package-arch.sh copies it here and fills in pkgver.
+pkgname=petrolium
+pkgver=0.0.0
+pkgrel=1
+pkgdesc='GPU and CPU monitor with an in-game overlay'
+arch=('x86_64')
+url='https://github.com/AceGrimwood/Petrolium'
+depends=('openssl' 'fontconfig' 'libxkbcommon' 'libglvnd' 'wayland')
+options=('!strip' '!debug')
+
+package() {
+    install -Dm755 "$startdir/petrolium" "$pkgdir/usr/bin/petrolium"
+    install -Dm644 "$startdir/petrolium.desktop" "$pkgdir/usr/share/applications/petrolium.desktop"
+    install -Dm644 "$startdir/icon.png" "$pkgdir/usr/share/icons/hicolor/64x64/apps/petrolium.png"
+}

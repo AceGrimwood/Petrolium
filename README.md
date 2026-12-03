@@ -6,11 +6,18 @@ GPU/CPU monitor and in-game overlay for Windows. Read-only replacement for MSI A
 
 ## Install
 
-1. Download `Petrolium-Setup-<version>.exe` from [Releases](https://github.com/AceGrimwood/Petrolium/releases/latest).
-2. Run it. No admin needed.
-3. Start **Petrolium** from the Start menu.
+Get the file for your system from [Releases](https://github.com/AceGrimwood/Petrolium/releases/latest):
 
-Updates: click **Check for updates** in the top right of the app.
+| System | File | How |
+|---|---|---|
+| Windows | `Petrolium-Setup-<version>.exe` | Run it. No admin needed. Update with **Check for updates** in the app. |
+| macOS | `Petrolium-<version>-macos.dmg` | Drag to Applications. Not signed: first time, right-click → Open. |
+| Debian / Ubuntu | `petrolium_<version>-1_amd64.deb` | `sudo apt install ./petrolium_*.deb` |
+| Arch | `petrolium-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U petrolium-*.pkg.tar.zst` |
+
+Start **Petrolium** from the Start menu / app launcher. Uninstall: Settings → Apps (Windows), delete the app (macOS), `apt remove petrolium`, `pacman -R petrolium`.
+
+The macOS, Debian and Arch packages are new and untested on real machines. Bug reports welcome.
 
 ## First run
 

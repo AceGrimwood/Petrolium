@@ -430,7 +430,12 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.heading("Petrolium");
                 ui.label(&self.gpu_name);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.update_button(ui));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // The updater runs the Windows installer: other systems update through their package.
+                    if cfg!(windows) {
+                        self.update_button(ui)
+                    }
+                });
             });
             // Own row + scroll: at a large UI scale the tabs must never become unreachable.
             egui::ScrollArea::horizontal().id_salt("tab-scroll").show(ui, |ui| {
