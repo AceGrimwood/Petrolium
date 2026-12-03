@@ -1,8 +1,8 @@
 {
   "Cargo.toml": {
-    "mtime": 1796292115.6153202,
-    "seen": 1796292134.1262627,
-    "ast_hash": "f479ae481fc26cbc637e941ff132a769",
+    "mtime": 1796294842.216361,
+    "seen": 1796294894.6388445,
+    "ast_hash": "0988aa7d9e1989ef52d6b76288043586",
     "semantic_hash": ""
   },
   "src/alerts.rs": {
@@ -30,27 +30,27 @@
     "semantic_hash": ""
   },
   "src/main.rs": {
-    "mtime": 1796290949.193768,
-    "seen": 1796291290.0060692,
-    "ast_hash": "3b442884e27879e727b59fa1d0f1451a",
+    "mtime": 1796294196.3668659,
+    "seen": 1796294894.6389294,
+    "ast_hash": "6bb6b9d381af57c98b1e4292584875b8",
     "semantic_hash": ""
   },
   "src/overlay.rs": {
-    "mtime": 1796290919.2485728,
-    "seen": 1796291290.006072,
-    "ast_hash": "feb55a3483cbc880d2fe57ca20e075b6",
+    "mtime": 1796294148.6655273,
+    "seen": 1796294894.6389346,
+    "ast_hash": "c7f5171506f214762fae871e6326b7be",
     "semantic_hash": ""
   },
   "src/sensors.rs": {
-    "mtime": 1796287814.6808984,
-    "seen": 1796288356.083708,
-    "ast_hash": "f5e6fdf05f7d25965af8756ab869c004",
+    "mtime": 1796294196.4163182,
+    "seen": 1796294894.638944,
+    "ast_hash": "70f0c1164cf5e41427513983ff5a2ab1",
     "semantic_hash": ""
   },
   "src/store.rs": {
-    "mtime": 1796291662.3172894,
-    "seen": 1796291687.507364,
-    "ast_hash": "85bb4afc6d3277273604d25a8712fbad",
+    "mtime": 1796294196.2267861,
+    "seen": 1796294894.6389482,
+    "ast_hash": "93cbfa257a3ead6245606952cf0ed13f",
     "semantic_hash": ""
   },
   "src/words.rs": {
@@ -59,22 +59,16 @@
     "ast_hash": "c22969cd8b387b7025d0ece35312455c",
     "semantic_hash": ""
   },
-  "description.md": {
-    "mtime": 1796288345.6754453,
-    "seen": 1796288356.0837243,
-    "ast_hash": "2d722eb346bdedc5702100359e397d23",
-    "semantic_hash": ""
-  },
   "src/customize.rs": {
-    "mtime": 1796285640.7669113,
-    "seen": 1796285986.2509472,
-    "ast_hash": "30c0449e389415e8cfb948cfc3b18300",
+    "mtime": 1796294156.705891,
+    "seen": 1796294894.6388893,
+    "ast_hash": "7742b27ea3c02dca5579abaf8633357d",
     "semantic_hash": ""
   },
   "src/theme.rs": {
-    "mtime": 1796287814.6813986,
-    "seen": 1796288356.0837135,
-    "ast_hash": "a8259cc902e033dda7c254fa6603a71c",
+    "mtime": 1796294148.563682,
+    "seen": 1796294894.6389527,
+    "ast_hash": "67859d468b6e7a3593fb4f025c8c7358",
     "semantic_hash": ""
   },
   "src/profiles.rs": {
@@ -90,15 +84,15 @@
     "semantic_hash": ""
   },
   "src/tray.rs": {
-    "mtime": 1796290949.1947694,
-    "seen": 1796291290.0060863,
-    "ast_hash": "7555b233ed123b2f96a67283c169d561",
+    "mtime": 1796294167.1304114,
+    "seen": 1796294894.638957,
+    "ast_hash": "989b7e29469af7262db26b935ddc0f16",
     "semantic_hash": ""
   },
   "src/fps.rs": {
-    "mtime": 1796285367.813081,
-    "seen": 1796285986.2509649,
-    "ast_hash": "64a708c8e86a8328812ea0dd7a9a4d87",
+    "mtime": 1796294365.4732654,
+    "seen": 1796294894.6389134,
+    "ast_hash": "0bac206fd5099fc5e44d594bdba27a29",
     "semantic_hash": ""
   },
   "vendor/presentmon/LICENSE.txt": {
@@ -108,9 +102,9 @@
     "semantic_hash": ""
   },
   "src/editor.rs": {
-    "mtime": 1796290919.2494397,
-    "seen": 1796291290.0060594,
-    "ast_hash": "62468b3e74b12cdead1e8d4e27dcb356",
+    "mtime": 1796294148.5646875,
+    "seen": 1796294894.638901,
+    "ast_hash": "d0d8e775a57df2d6f87b98636cc3c3c7",
     "semantic_hash": ""
   },
   ".github/workflows/release.yml": {
@@ -126,9 +120,9 @@
     "semantic_hash": ""
   },
   "src/update.rs": {
-    "mtime": 1796288940.9716089,
-    "seen": 1796288970.3884916,
-    "ast_hash": "50cb19f25c3ff3982b864db924564563",
+    "mtime": 1796294196.2277129,
+    "seen": 1796294894.638966,
+    "ast_hash": "6d1812caf73ecddaf9da54499e3a3a94",
     "semantic_hash": ""
   },
   "RELEASING.md": {
@@ -150,9 +144,33 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796291669.37512,
-    "seen": 1796291687.5073745,
-    "ast_hash": "b230a4ac4f5cc307f0c190e3e696ffb2",
+    "mtime": 1796294365.4751837,
+    "seen": 1796294894.6389852,
+    "ast_hash": "a78230a48dee410285252eaf0fd1ab68",
+    "semantic_hash": ""
+  },
+  "src/fonts.rs": {
+    "mtime": 1796294385.0101223,
+    "seen": 1796294894.6389072,
+    "ast_hash": "75012e85b72caa22f2b6a9e7a83518fe",
+    "semantic_hash": ""
+  },
+  "src/gpu_sysfs.rs": {
+    "mtime": 1796294196.2937784,
+    "seen": 1796294894.6389186,
+    "ast_hash": "0e568adf8b47ef16f926f7a8a23edc36",
+    "semantic_hash": ""
+  },
+  "src/tray_none.rs": {
+    "mtime": 1796294365.4741838,
+    "seen": 1796294894.6389613,
+    "ast_hash": "af75f996bd14068e5f6550f3070da677",
+    "semantic_hash": ""
+  },
+  "src/winapi_other.rs": {
+    "mtime": 1796294365.4741838,
+    "seen": 1796294894.6389751,
+    "ast_hash": "fc39dae8f7f3975c019e4d9c7b28bfa1",
     "semantic_hash": ""
   }
 }
