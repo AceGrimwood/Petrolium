@@ -88,4 +88,8 @@ jobs:
             [ -e "$f.sha256" ] || sha256sum "$f" > "$f.sha256"
           done
           ls -l
-          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --title "Petrolium ${GITHUB_REF_NAME#v}" --generate-notes
+          # "Latest" (what the in-app updater follows) only for the highest version: a slow build of
+          # an older tag that finishes after a newer one must not take it over.
+          newest=$( { gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName -q '.[].tagName'; echo "$GITHUB_REF_NAME"; } | sort -V | tail -1)
+          latest=$([ "$newest" = "$GITHUB_REF_NAME" ] && echo true || echo false)
+          gh release create "$GITHUB_REF_NAME" * --repo "$GITHUB_REPOSITORY" --title "Petrolium ${GITHUB_REF_NAME#v}" --generate-notes --latest=$latest
