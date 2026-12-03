@@ -105,6 +105,11 @@ pub fn show(ctx: &Context, o: &mut OverlayStyle, bad: Color32, content: &Content
                         color_button(ui, &mut o.bg);
                         ui.label("Background (opacity 0 = none, like Afterburner)");
                     });
+                    ui.horizontal(|ui| {
+                        color_button(ui, &mut o.border);
+                        ui.label("Border color (alpha = opacity)");
+                        ui.add(egui::Slider::new(&mut o.border_width, 0.0..=12.0).text("Thickness"));
+                    });
                     ui.checkbox(&mut o.outline, "Dark outline around text");
                     ui.horizontal(|ui| {
                         ui.label("Font:");

@@ -94,7 +94,9 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
 pub struct OverlayEdit<'a> {
     pub enabled: &'a mut bool,
     pub always_show: &'a mut bool,
-    pub any_renderer: &'a mut bool,
+    pub busy_windows: &'a mut bool,
+    /// Programs with a window open right now.
+    pub open_programs: &'a [String],
     pub autostart: &'a mut bool,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
@@ -166,11 +168,11 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.checkbox(e.enabled, "Show the overlay over games (Ctrl+Alt+O)");
         ui.checkbox(e.always_show, "Always show it, also when no game is in front");
-        ui.checkbox(e.any_renderer, "Also over windowed games and emulators (RPCS3): any program drawing 24+ FPS, except browsers and media apps");
+        ui.checkbox(e.busy_windows, "Guess windowed games too: any program drawing 24+ FPS, except browsers and media apps (off: only fullscreen games and your list)");
         if cfg!(windows) {
             ui.checkbox(e.autostart, "Start Petrolium with Windows (hidden in the tray)");
         }
-        ui.label("A game is a program drawing frames that fills its screen, one you made a profile for, or (if ticked above) any busy windowed program. The overlay sits in its top-left corner.");
+        ui.label("A game is a program drawing frames that fills its screen, or one on your list below (Profiles). The overlay sits in its top-left corner.");
         ui.label("Works over windowed and borderless games, not exclusive fullscreen.");
         ui.label("Hotkeys: Ctrl+Alt+O on/off. Ctrl+Alt+P cycles Auto, Default, then each profile. Ctrl+Alt+B records a benchmark of the game.");
         if !e.hotkey_error.is_empty() {
@@ -182,6 +184,18 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
         ui.add_space(8.0);
 
         ui.heading("Profiles");
+        ui.horizontal(|ui| {
+            ui.label("Add an open window as a game:");
+            egui::ComboBox::from_id_salt("add-open").selected_text("Choose a program").show_ui(ui, |ui| {
+                let fresh: Vec<&String> = e.open_programs.iter().filter(|x| !e.profiles.iter().any(|p| p.exe.eq_ignore_ascii_case(x))).collect();
+                for exe in fresh {
+                    if ui.selectable_label(false, exe).clicked() {
+                        e.profiles.push(Profile { name: exe.trim_end_matches(".exe").to_string(), exe: exe.clone(), style: a.overlay.clone() });
+                        *e.editing = e.profiles.len();
+                    }
+                }
+            });
+        });
         ui.label("Auto uses a profile while its program is the foreground window; otherwise the Default style.");
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(e.editing, 0, "Default");

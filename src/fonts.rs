@@ -91,15 +91,20 @@ pub fn family(name: &str, mono: bool) -> FontFamily {
 pub fn picker(ui: &mut egui::Ui, id: &str, current: &mut String) -> bool {
     let before = current.clone();
     let shown = if current.is_empty() { "Default".to_string() } else { current.clone() };
-    egui::ComboBox::from_id_salt(id).selected_text(shown).width(220.0).show_ui(ui, |ui| {
+    // Stay open on a click in the search box; close only when a font is picked.
+    egui::ComboBox::from_id_salt(id).selected_text(shown).width(220.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
         let filter_id = ui.id().with("filter");
         let mut filter: String = ui.data(|d| d.get_temp(filter_id)).unwrap_or_default();
         ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Search fonts"));
         ui.data_mut(|d| d.insert_temp(filter_id, filter.clone()));
         let needle = filter.to_lowercase();
-        ui.selectable_value(current, String::new(), "Default");
+        if ui.selectable_value(current, String::new(), "Default").clicked() {
+            ui.close();
+        }
         for name in installed().iter().filter(|n| n.to_lowercase().contains(&needle)) {
-            ui.selectable_value(current, name.clone(), name);
+            if ui.selectable_value(current, name.clone(), name).clicked() {
+                ui.close();
+            }
         }
     });
     *current != before

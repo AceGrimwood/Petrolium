@@ -266,6 +266,14 @@ pub fn paint(painter: &Painter, origin: Pos2, o: &OverlayStyle, c: &Content, sca
     if draw_bg && o.bg[3] > 0 {
         painter.rect_filled(Rect::from_min_size(origin, size), 3.0 * scale, Color32::from_rgba_unmultiplied(o.bg[0], o.bg[1], o.bg[2], o.bg[3]));
     }
+    if o.border_width > 0.0 && o.border[3] > 0 {
+        // The overlay window has no per-pixel alpha, so opacity fades the color toward dark.
+        let a = o.border[3] as f32 / 255.0;
+        let mix = |c: u8, s: u8| (c as f32 * a + s as f32 * (1.0 - a)) as u8;
+        let col = Color32::from_rgb(mix(o.border[0], SHADOW.r()).max(SHADOW.r()), mix(o.border[1], SHADOW.g()).max(SHADOW.g()), mix(o.border[2], SHADOW.b()).max(SHADOW.b()));
+        let w = o.border_width * scale;
+        painter.rect_stroke(Rect::from_min_size(origin, size).shrink(w / 2.0), 3.0 * scale, Stroke::new(w, col), egui::StrokeKind::Inside);
+    }
     for (r, data, top, col) in graphs {
         let r = r.translate(at.to_vec2());
         if data.len() < 2 {

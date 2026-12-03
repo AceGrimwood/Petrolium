@@ -53,6 +53,9 @@ pub struct OverlayStyle {
     /// Row name colors, one per `Stat::ALL`; a grouped line uses its first stat's color.
     pub label_colors: Vec<Rgba>,
     pub bg: Rgba,
+    /// Frame around the overlay box: color (alpha = opacity) and thickness in points, 0 = none.
+    pub border: Rgba,
+    pub border_width: f32,
     pub value: Rgba,
 }
 
@@ -73,6 +76,8 @@ impl Default for OverlayStyle {
             labels: Vec::new(),
             label_colors: Stat::ALL.iter().map(|s| default_label_color(*s)).collect(),
             bg: [0, 0, 0, 0],
+            border: [255, 255, 255, 255],
+            border_width: 0.0,
             value: [255, 150, 20, 255],
         }
     }
@@ -146,6 +151,7 @@ impl OverlayStyle {
         }
         self.font_size = self.font_size.clamp(8.0, 48.0);
         self.cores_per_line = self.cores_per_line.clamp(1, 32);
+        self.border_width = self.border_width.clamp(0.0, 12.0);
     }
 }
 

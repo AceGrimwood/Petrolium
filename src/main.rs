@@ -43,7 +43,7 @@ struct Settings {
     /// Also show it when no game is in front.
     always_show: bool,
     /// Windowed games and emulators count too: any program drawing frames at a game-like rate.
-    any_renderer: bool,
+    busy_windows: bool,
     /// Settings layout version; older files get their overlay brought up to date once.
     #[serde(default)]
     overlay_version: u32,
@@ -75,7 +75,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, any_renderer: true, overlay_version: OVERLAY_VERSION }
+        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, overlay_version: OVERLAY_VERSION }
     }
 }
 
@@ -102,6 +102,9 @@ struct App {
     fps: fps::Fps,
     /// The window in front (never Petrolium's own), refreshed a few times a second.
     fg: Option<winapi::Foreground>,
+    game_until: Instant,
+    /// Programs with a window open, and when that list was read.
+    open_programs: (Instant, Vec<String>),
     fg_checked: Instant,
     /// Program names by pid, for the list of programs drawing frames.
     names: HashMap<u32, Option<String>>,
@@ -170,6 +173,8 @@ impl App {
             settings,
             fps,
             fg: None,
+            game_until: Instant::now(),
+            open_programs: (Instant::now() - Duration::from_secs(10), Vec::new()),
             fg_checked: Instant::now() - Duration::from_secs(1),
             names: HashMap::new(),
             autostart: winapi::autostart_enabled(),
@@ -231,12 +236,17 @@ impl App {
         let f = self.fg.as_ref()?;
         let capturing = self.fps.status() == fps::Status::Running;
         let rendering = capturing.then(|| self.fps.rendering().contains(&f.pid));
-        let busy = capturing && self.settings.any_renderer && self.fps.live(f.pid).is_some_and(|l| l.fps >= MIN_GAME_FPS);
+        let busy = capturing && self.settings.busy_windows && self.fps.live(f.pid).is_some_and(|l| l.fps >= MIN_GAME_FPS);
         profiles::game_in_front(&self.settings.profiles, f.exe.as_deref(), f.covers_monitor, rendering, busy).then_some(f.pid)
     }
 
-    fn overlay_visible(&self) -> bool {
-        self.settings.overlay_enabled && (self.settings.always_show || self.game_pid().is_some())
+    /// A game that blinks out of detection for a moment (loading screen, a stalled frame, a focus
+    /// flicker) keeps the overlay for a few seconds instead of making it vanish and reappear.
+    fn overlay_visible(&mut self) -> bool {
+        if self.game_pid().is_some() {
+            self.game_until = Instant::now() + Duration::from_secs(4);
+        }
+        self.settings.overlay_enabled && (self.settings.always_show || Instant::now() < self.game_until)
     }
 
     /// Ctrl+Alt+B: start recording the game in front, or stop and save the result.
@@ -469,6 +479,9 @@ impl eframe::App for App {
             }
         });
 
+        if self.tab == Tab::Overlay && self.open_programs.0.elapsed() > std::time::Duration::from_secs(2) {
+            self.open_programs = (std::time::Instant::now(), winapi::open_programs());
+        }
         let rendering: Vec<(u32, String, f32)> = if self.tab == Tab::Overlay {
             let mut v: Vec<_> = self.fps.rendering().into_iter().filter_map(|pid| Some((pid, self.exe(pid)?, self.fps.live(pid)?.fps))).collect();
             v.sort_by(|a, b| b.2.total_cmp(&a.2));
@@ -486,7 +499,8 @@ impl eframe::App for App {
                 customize::OverlayEdit {
                     enabled: &mut self.settings.overlay_enabled,
                     always_show: &mut self.settings.always_show,
-                    any_renderer: &mut self.settings.any_renderer,
+                    busy_windows: &mut self.settings.busy_windows,
+                    open_programs: &self.open_programs.1,
                     autostart: &mut self.autostart,
                     profiles: &mut self.settings.profiles,
                     editing: &mut self.editing_style,

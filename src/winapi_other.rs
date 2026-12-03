@@ -30,6 +30,10 @@ pub fn foreground() -> Option<Foreground> {
     None
 }
 
+pub fn open_programs() -> Vec<String> {
+    Vec::new()
+}
+
 pub fn exe_name(pid: u32) -> Option<String> {
     std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|s| s.trim().to_string())
 }

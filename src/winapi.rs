@@ -26,6 +26,9 @@ unsafe extern "system" {
     fn RegisterHotKey(hwnd: isize, id: i32, modifiers: u32, vk: u32) -> i32;
     fn GetMessageW(msg: *mut Msg, hwnd: isize, min: u32, max: u32) -> i32;
     fn GetForegroundWindow() -> isize;
+    fn EnumWindows(cb: unsafe extern "system" fn(isize, isize) -> i32, lparam: isize) -> i32;
+    fn IsWindowVisible(hwnd: isize) -> i32;
+    fn GetWindowTextLengthW(hwnd: isize) -> i32;
     fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
     fn FindWindowW(class: *const u16, title: *const u16) -> isize;
     fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
@@ -370,6 +373,29 @@ pub fn foreground() -> Option<Foreground> {
             && rect[3] >= mi.monitor[3];
         Some(Foreground { pid, exe: exe_name(pid), rect, covers_monitor })
     }
+}
+
+unsafe extern "system" fn collect_window(hwnd: isize, out: isize) -> i32 {
+    unsafe {
+        if IsWindowVisible(hwnd) != 0 && GetWindowTextLengthW(hwnd) > 0 {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            (*(out as *mut Vec<u32>)).push(pid);
+        }
+    }
+    1
+}
+
+/// Programs with a visible titled window, sorted, without duplicates or Petrolium itself.
+pub fn open_programs() -> Vec<String> {
+    let mut pids: Vec<u32> = Vec::new();
+    unsafe { EnumWindows(collect_window, &mut pids as *mut Vec<u32> as isize) };
+    pids.sort_unstable();
+    pids.dedup();
+    let mut names: Vec<String> = pids.into_iter().filter(|p| *p != std::process::id()).filter_map(exe_name).collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    names
 }
 
 /// File name of a process, e.g. `game.exe`. Read from the process list, so it also works for
