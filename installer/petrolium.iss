@@ -45,8 +45,19 @@ Name: "{userprograms}\Petrolium"; Filename: "{app}\petrolium.exe"
 ; Interactive install: offer to start it. Silent install (the in-app updater): start it again.
 Filename: "{app}\petrolium.exe"; Description: "Start Petrolium"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\petrolium.exe"; Flags: nowait skipifnotsilent
+; Like Afterburner's installer: offer RivaTuner Statistics Server, which draws the overlay inside
+; exclusive-fullscreen games ("Inject RTSS"). It is not ours to bundle, so this opens its download page.
+Filename: "https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/"; Description: "Get RivaTuner Statistics Server (free, opens its download page): shows the overlay in exclusive-fullscreen games"; Flags: postinstall shellexec skipifsilent nowait; Check: RivaTunerMissing
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im petrolium.exe"; Flags: runhidden; RunOnceId: "StopPetrolium"
 ; "Start with Windows" entry written by the app.
 Filename: "{sys}\reg.exe"; Parameters: "delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Petrolium /f"; Flags: runhidden; RunOnceId: "RemoveAutostart"
+; The task that starts RivaTuner without a prompt (made with admin rights; removed when allowed).
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""Petrolium\RivaTuner"" /F"; Flags: runhidden; RunOnceId: "RemoveRivaTunerTask"
+
+[Code]
+function RivaTunerMissing: Boolean;
+begin
+  Result := not RegValueExists(HKLM32, 'SOFTWARE\Unwinder\RTSS', 'InstallPath');
+end;

@@ -182,6 +182,11 @@ impl App {
             store::keep_copy("settings.json", &format!("settings.before-overlay-v{OVERLAY_VERSION}.json"));
         }
         settings.upgrade();
+        // Games drawn by RivaTuner: start it now, before they create their renderer (RivaTuner
+        // must be running by then). Without the set-up task this would prompt, so wait for a game.
+        if !settings.rtss_games.is_empty() && !rtss::running() {
+            std::thread::spawn(|| rtss::start(false));
+        }
         let poll = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(settings.appearance.poll_ms));
         let game_proc = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
         let gpu_name = sensors::spawn(tx, poll.clone(), game_proc.clone(), move || ctx.request_repaint()).unwrap_or_else(|| "No supported GPU found".into());
@@ -432,7 +437,7 @@ impl App {
             return false;
         }
         if !rtss::running() && !std::mem::replace(&mut self.rtss.3, true) {
-            rtss::start();
+            std::thread::spawn(|| rtss::start(true));
         }
         let snap = self.history.latest().cloned().unwrap_or_default();
         let content = overlay::Content { snap: &snap, history: None, live, frame_times, recording_secs: self.fps.recording().map(|r| r.1), clock: style.show_clock.then(overlay::clock), alerts: &self.firing };
@@ -581,15 +586,7 @@ impl eframe::App for App {
         if self.tab == Tab::Overlay && self.open_programs.0.elapsed() > std::time::Duration::from_secs(2) {
             self.open_programs = (std::time::Instant::now(), winapi::open_programs());
         }
-        let rtss_status = if self.tab != Tab::Overlay || self.settings.rtss_games.is_empty() {
-            String::new()
-        } else if !rtss::installed() {
-            "RivaTuner Statistics Server is not installed: get it free from guru3d.com. Until then Petrolium's own overlay is used.".to_string()
-        } else if !rtss::running() {
-            "RivaTuner is not running yet: Petrolium starts it (admin prompt) when an RTSS game comes up. Turn on its \"Start with Windows\" to skip the prompt.".to_string()
-        } else {
-            String::new()
-        };
+        let rtss_state = if self.tab == Tab::Overlay && !self.settings.rtss_games.is_empty() { rtss::state() } else { rtss::State::Running };
         let rendering: Vec<(u32, String, f32)> = if self.tab == Tab::Overlay {
             let mut v: Vec<_> = self.fps.rendering().into_iter().filter_map(|pid| Some((pid, self.exe(pid)?, self.fps.live(pid)?.fps))).collect();
             v.sort_by(|a, b| b.2.total_cmp(&a.2));
@@ -612,7 +609,7 @@ impl eframe::App for App {
                     autostart: &mut self.autostart,
                     games: &mut self.settings.games,
                     rtss_games: &mut self.settings.rtss_games,
-                    rtss_status: &rtss_status,
+                    rtss_state,
                     profiles: &mut self.settings.profiles,
                     editing: &mut self.editing_style,
                     active: &active,

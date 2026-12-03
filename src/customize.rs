@@ -101,7 +101,7 @@ pub struct OverlayEdit<'a> {
     /// Games RivaTuner draws the overlay into, instead of Petrolium's window.
     pub rtss_games: &'a mut Vec<String>,
     /// RivaTuner's state, for display.
-    pub rtss_status: &'a str,
+    pub rtss_state: crate::rtss::State,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
     pub editing: &'a mut usize,
@@ -201,6 +201,10 @@ fn rtss_toggle(ui: &mut Ui, games: &mut Vec<String>, rtss_games: &mut Vec<String
             if !games.iter().any(|g| g.eq_ignore_ascii_case(exe)) {
                 games.push(exe.to_string());
             }
+            // Running before the game starts drawing is what lets RivaTuner hook it.
+            if crate::rtss::installed() && !crate::rtss::running() {
+                std::thread::spawn(|| crate::rtss::start(true));
+            }
         }
     }
 }
@@ -255,8 +259,24 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
             let g = e.games.remove(i);
             e.rtss_games.retain(|r| !r.eq_ignore_ascii_case(&g));
         }
-        if !e.rtss_games.is_empty() && !e.rtss_status.is_empty() {
-            ui.colored_label(a.level(Level::Warn), e.rtss_status);
+        if !e.rtss_games.is_empty() {
+            use crate::rtss::State;
+            ui.horizontal_wrapped(|ui| match e.rtss_state {
+                State::NotInstalled => {
+                    ui.colored_label(a.level(Level::Warn), "Inject RTSS needs RivaTuner Statistics Server (free). Until it is installed, Petrolium's own overlay is used.");
+                    if ui.button("Get RivaTuner").clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(crate::rtss::DOWNLOAD));
+                    }
+                }
+                State::NeedsSetup => {
+                    ui.colored_label(a.level(Level::Warn), "RivaTuner needs admin rights to start. Set up once, then Petrolium starts it with no prompts, like Afterburner.");
+                    if ui.button("Set up RivaTuner").clicked() {
+                        std::thread::spawn(|| crate::rtss::start(true));
+                    }
+                }
+                State::Ready => _ = ui.label("RivaTuner starts with Petrolium (no prompt). Start it before the game, or restart the game once."),
+                State::Running => _ = ui.label("RivaTuner is running. Games started before it need one restart to get the overlay."),
+            });
         }
         ui.add_space(8.0);
 
