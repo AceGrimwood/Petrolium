@@ -1,8 +1,8 @@
 {
   "Cargo.toml": {
-    "mtime": 1796281798.8705747,
-    "seen": 1796281843.9608984,
-    "ast_hash": "e0a5b0d2c3d8cbfca72424cd7d5081c1",
+    "mtime": 1796288123.6538184,
+    "seen": 1796288356.083663,
+    "ast_hash": "2b7b02e15cdc7d0cbedf953876c2da8a",
     "semantic_hash": ""
   },
   "src/alerts.rs": {
@@ -12,15 +12,15 @@
     "semantic_hash": ""
   },
   "src/benchmark.rs": {
-    "mtime": 1796281830.9245546,
-    "seen": 1796281843.9609096,
-    "ast_hash": "24c388b7d4ca2ac9b687c5872dbd2319",
+    "mtime": 1796284540.9262922,
+    "seen": 1796285056.8455179,
+    "ast_hash": "e70c7b454bd597e64f32cd7998852c4d",
     "semantic_hash": ""
   },
   "src/dashboard.rs": {
-    "mtime": 1796281922.4011528,
-    "seen": 1796282294.5467484,
-    "ast_hash": "b141537b3a0b16ff5a2b960a9b5ba07a",
+    "mtime": 1796284476.2931643,
+    "seen": 1796285056.8455222,
+    "ast_hash": "890759fb92638a513490ff4b664dac16",
     "semantic_hash": ""
   },
   "src/history.rs": {
@@ -30,27 +30,27 @@
     "semantic_hash": ""
   },
   "src/main.rs": {
-    "mtime": 1796282695.0227158,
-    "seen": 1796282984.251526,
-    "ast_hash": "b9439a20416b651365f845f4f98497b8",
+    "mtime": 1796288269.4424157,
+    "seen": 1796288356.0837002,
+    "ast_hash": "481748d5597ad1db54fe13a39b51afd6",
     "semantic_hash": ""
   },
   "src/overlay.rs": {
-    "mtime": 1796282695.021716,
-    "seen": 1796282984.251528,
-    "ast_hash": "aef02704d03583fb94ed7d86ba0f3185",
+    "mtime": 1796287954.8964882,
+    "seen": 1796288356.0837028,
+    "ast_hash": "ed57a7f97fa211750d3b398ea66159fc",
     "semantic_hash": ""
   },
   "src/sensors.rs": {
-    "mtime": 1796281830.978551,
-    "seen": 1796281843.9609199,
-    "ast_hash": "deac2a83fa25f392a97e299d79144c3e",
+    "mtime": 1796287814.6808984,
+    "seen": 1796288356.083708,
+    "ast_hash": "f5e6fdf05f7d25965af8756ab869c004",
     "semantic_hash": ""
   },
   "src/store.rs": {
-    "mtime": 1796280884.8156393,
-    "seen": 1796281185.6685445,
-    "ast_hash": "45c74eefd4495a9f165f4478172e1940",
+    "mtime": 1796285363.3740668,
+    "seen": 1796285986.250991,
+    "ast_hash": "ce9aac65341eb43f5986d7f7e228a91c",
     "semantic_hash": ""
   },
   "src/words.rs": {
@@ -60,33 +60,57 @@
     "semantic_hash": ""
   },
   "description.md": {
-    "mtime": 1796282971.918105,
-    "seen": 1796282984.2515404,
-    "ast_hash": "7776066f90d43fc22639f67ae4deed08",
+    "mtime": 1796288345.6754453,
+    "seen": 1796288356.0837243,
+    "ast_hash": "2d722eb346bdedc5702100359e397d23",
     "semantic_hash": ""
   },
   "src/customize.rs": {
-    "mtime": 1796282958.335813,
-    "seen": 1796282984.25152,
-    "ast_hash": "e76cd686ea48528db3e7ece3ac9932dd",
+    "mtime": 1796285640.7669113,
+    "seen": 1796285986.2509472,
+    "ast_hash": "30c0449e389415e8cfb948cfc3b18300",
     "semantic_hash": ""
   },
   "src/theme.rs": {
-    "mtime": 1796281830.773854,
-    "seen": 1796281843.9609241,
-    "ast_hash": "e37fa6438579f1ff7fcb83c3d889b488",
+    "mtime": 1796287814.6813986,
+    "seen": 1796288356.0837135,
+    "ast_hash": "a8259cc902e033dda7c254fa6603a71c",
     "semantic_hash": ""
   },
   "src/profiles.rs": {
-    "mtime": 1796282694.86096,
-    "seen": 1796282984.25153,
-    "ast_hash": "cff4e4b06354d201634af4052ad03f0d",
+    "mtime": 1796284730.9933577,
+    "seen": 1796285056.8455317,
+    "ast_hash": "7bfcb4e15e44023913e82b5ece6e2eb9",
     "semantic_hash": ""
   },
   "src/winapi.rs": {
-    "mtime": 1796282694.9255269,
-    "seen": 1796282984.2515368,
-    "ast_hash": "a6049f56d3c872b7104ea80263d1bbd7",
+    "mtime": 1796288172.6464095,
+    "seen": 1796288356.0837193,
+    "ast_hash": "b91b600a919411a501586f5e583ce95a",
+    "semantic_hash": ""
+  },
+  "src/tray.rs": {
+    "mtime": 1796285758.150457,
+    "seen": 1796285986.250999,
+    "ast_hash": "2758ebcb2e36b77c973cd3e05cb2408d",
+    "semantic_hash": ""
+  },
+  "src/fps.rs": {
+    "mtime": 1796285367.813081,
+    "seen": 1796285986.2509649,
+    "ast_hash": "64a708c8e86a8328812ea0dd7a9a4d87",
+    "semantic_hash": ""
+  },
+  "vendor/presentmon/LICENSE.txt": {
+    "mtime": 1796284401.912137,
+    "seen": 1796285056.845544,
+    "ast_hash": "2e2b7dda22082683dc14c60f627b5a5d",
+    "semantic_hash": ""
+  },
+  "src/editor.rs": {
+    "mtime": 1796287885.6128454,
+    "seen": 1796288356.0836914,
+    "ast_hash": "1151bf72841ab9a71900bd3acb56e2d0",
     "semantic_hash": ""
   }
 }

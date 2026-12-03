@@ -1,15 +1,22 @@
 {
   "0": "App",
-  "1": "Stat",
+  "1": "dashboard.rs",
   "2": "benchmark.rs",
-  "3": "Snapshot",
+  "3": "set_autostart",
   "4": "sensors.rs",
-  "5": "overlay.rs",
+  "5": "tray.rs",
   "6": "Petrolium",
   "7": "winapi.rs",
   "8": "petrolium",
-  "9": "theme.rs",
-  "10": "store.rs",
+  "9": "Stat",
+  "10": "Hotkey",
   "11": "profiles.rs",
-  "12": "Level"
+  "12": "fps.rs",
+  "13": "overlay.rs",
+  "14": "foreground",
+  "15": "claim_single_instance",
+  "16": "exe_name",
+  "17": "kill_with_us",
+  "18": "clock",
+  "19": "serialize"
 }

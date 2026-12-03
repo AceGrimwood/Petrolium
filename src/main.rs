@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // release builds: no console window
 mod alerts;
 mod benchmark;
 mod customize;
@@ -11,6 +12,7 @@ mod sensors;
 mod store;
 mod theme;
 mod tray;
+mod update;
 mod winapi;
 mod words;
 
@@ -116,6 +118,7 @@ struct App {
     size_before_bench: Option<egui::Vec2>,
     runs: Vec<benchmark::Run>,
     note: String,
+    updater: update::Updater,
 }
 
 impl App {
@@ -165,6 +168,7 @@ impl App {
             size_before_bench: None,
             runs: store::load("benchmarks.json"),
             note: String::new(),
+            updater: Default::default(),
         }
     }
 
@@ -314,6 +318,38 @@ impl App {
         }
     }
 
+    /// Check for a newer GitHub release, then download, verify and install it.
+    fn update_button(&mut self, ui: &mut egui::Ui) {
+        let c = ui.ctx().clone();
+        let repaint = move || c.request_repaint();
+        match self.updater.state() {
+            update::State::Idle => {
+                if ui.small_button(format!("v{} · Check for updates", update::CURRENT)).clicked() {
+                    self.updater.check(repaint);
+                }
+            }
+            update::State::Checking => _ = ui.label("Checking for updates…"),
+            update::State::UpToDate => {
+                if ui.small_button(format!("v{} is the latest · Check again", update::CURRENT)).clicked() {
+                    self.updater.check(repaint);
+                }
+            }
+            update::State::Available(r) => {
+                if ui.button(format!("Update to v{}", r.version)).clicked() {
+                    self.updater.install(r, repaint);
+                }
+            }
+            update::State::Downloading => _ = ui.label("Downloading update…"),
+            update::State::Installing => _ = ui.label("Installing update…"),
+            update::State::Failed(e) => {
+                if ui.small_button("Retry update").on_hover_text(&e).clicked() {
+                    self.updater.check(repaint);
+                }
+                ui.colored_label(self.settings.appearance.level(theme::Level::Bad), format!("Update failed: {e}"));
+            }
+        }
+    }
+
     fn tab_button(&mut self, ui: &mut egui::Ui, tab: Tab, name: &str) {
         if ui.selectable_label(self.tab == tab, name).clicked() {
             self.tab = tab;
@@ -364,6 +400,11 @@ impl eframe::App for App {
         if let Some(t) = &self.tray {
             t.sync(self.settings.overlay_enabled, self.settings.always_show, self.autostart);
         }
+        if self.updater.state() == update::State::Installing && !self.quitting {
+            // The installer waits for this process to exit, replaces it and starts the new version.
+            self.quitting = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         self.overlay_and_editor(ctx);
     }
 
@@ -377,6 +418,7 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.heading("Petrolium");
                 ui.label(&self.gpu_name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.update_button(ui));
             });
             // Own row + scroll: at a large UI scale the tabs must never become unreachable.
             egui::ScrollArea::horizontal().id_salt("tab-scroll").show(ui, |ui| {
