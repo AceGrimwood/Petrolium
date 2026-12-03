@@ -12,12 +12,12 @@ Get the file for your system from [Releases](https://github.com/AceGrimwood/Petr
 
 | System | File | How |
 |---|---|---|
-| Windows | `Petrolium-Setup-<version>.exe` | Run it. No admin needed. Update with **Check for updates** in the app. |
+| Windows | `Petrolium-Setup-<version>.exe` | Run it. No admin needed. |
 | macOS | `Petrolium-<version>-macos.dmg` | Drag to Applications. Not signed: first time, right-click → Open. |
 | Debian / Ubuntu | `petrolium_<version>-1_amd64.deb` | `sudo apt install ./petrolium_*.deb` |
 | Arch | `petrolium-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U petrolium-*.pkg.tar.zst` |
 
-Start **Petrolium** from the Start menu / app launcher. Uninstall: Settings → Apps (Windows), delete the app (macOS), `apt remove petrolium`, `pacman -R petrolium`.
+Start **Petrolium** from the Start menu / app launcher. Update on every system with **Check for updates** in the app (Linux asks for your password). Uninstall: Settings → Apps (Windows), delete the app (macOS), `apt remove petrolium`, `pacman -R petrolium`.
 
 The macOS, Debian and Arch packages are new and untested on real machines. Bug reports welcome.
 
@@ -26,7 +26,6 @@ The macOS, Debian and Arch packages are new and untested on real machines. Bug r
 - **FPS:** Overlay tab → **Add me to Performance Log Users** (one admin prompt), then sign out and back in.
 - **Overlay:** shows over fullscreen games automatically. Windowed game? Overlay tab → **Add an open window as a game**. `Ctrl+Alt+O` toggles it.
 - **Game vs system:** the *Game CPU / RAM / GPU / VRAM* stats show what the game in front uses, next to the whole system's numbers.
-- **In-game overlay like Afterburner:** install [RivaTuner Statistics Server](https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download), start it, then Overlay tab → **Draw inside the game with RivaTuner**. No lag when switching windows, works in exclusive fullscreen. Text only (no graphs).
 - **Layout:** Overlay tab → **Open overlay editor** to drag, reorder, rename and recolor stats.
 - **Benchmark:** `Ctrl+Alt+B` starts and stops recording the game in front.
 
@@ -45,7 +44,7 @@ Petrolium is built and tested on **Windows with an NVIDIA GPU only**. The code a
 | Game detection | X11 and XWayland games (not native Wayland) | games you add to the list |
 | Hotkeys, start at sign-in | X11 | should work |
 | Game CPU / RAM / GPU / VRAM | CPU, RAM; GPU and VRAM on amdgpu, Intel (Linux 5.19+) and NVIDIA | CPU, RAM |
-| In-app updates | no | no |
+| In-app updates | yes (.deb and Arch package) | yes |
 | Tray icon | no | should work |
 | See-through overlay | needs a compositing window manager; use **Always show** | untested |
 

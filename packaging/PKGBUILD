@@ -6,6 +6,7 @@ pkgdesc='GPU and CPU monitor with an in-game overlay'
 arch=('x86_64')
 url='https://github.com/AceGrimwood/Petrolium'
 depends=('openssl' 'fontconfig' 'libxkbcommon' 'libglvnd' 'wayland')
+optdepends=('polkit: in-app updates')
 options=('!strip' '!debug')
 
 package() {

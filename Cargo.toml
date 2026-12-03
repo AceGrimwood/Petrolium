@@ -1,7 +1,7 @@
 # uff
 [package]
 name = "petrolium"
-version = "0.1.11"
+version = "0.1.12"
 edition = "2024"
 repository = "https://github.com/AceGrimwood/Petrolium"
 
@@ -42,6 +42,8 @@ maintainer = "AceGrimwood <noreply@github.com>"
 section = "utils"
 priority = "optional"
 depends = "$auto, libgl1, libxkbcommon0"
+# In-app updates ask for the password through pkexec.
+recommends = "pkexec | policykit-1"
 extended-description = "Read-only GPU/CPU monitor and in-game overlay. A replacement for the monitoring side of MSI Afterburner."
 assets = [
     ["target/release/petrolium", "usr/bin/", "755"],

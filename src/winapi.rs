@@ -350,7 +350,7 @@ unsafe extern "system" {
 
 /// Set by the hook when the window in front changes, moves or un-minimizes; read by `foreground_changed`.
 static FG_DIRTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-/// Process the overlay is shown for; 0 = none, or "always show" (then the hook leaves it alone).
+/// The game the overlay belongs to; 0 = none, or "always show" (then the hook leaves it alone).
 pub static OVERLAY_FOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 static FG_WAKE: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
 const OVERLAY_TITLE: &str = "Petrolium overlay";
@@ -364,19 +364,22 @@ unsafe extern "system" fn on_win_event(_hook: isize, event: u32, hwnd: isize, ob
             return; // the caret, the cursor, or a window not in front
         }
         if event == EVENT_SYSTEM_FOREGROUND {
-            // Hide at once, on this thread: waiting for the UI's next frame shows the overlay
-            // over the program switched to for a moment.
+            // Hide or show at once, on this thread, the moment Windows switches: waiting for the
+            // UI's next frame leaves the overlay over the program switched to, or late on the game.
             let game = OVERLAY_FOR.load(std::sync::atomic::Ordering::Relaxed);
             let mut pid = 0u32;
-            GetWindowThreadProcessId(front, &mut pid);
-            if game != 0 && pid != game && pid != std::process::id() {
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if game != 0 && pid != std::process::id() {
+                const SW_HIDE: i32 = 0;
+                const SW_SHOWNOACTIVATE: i32 = 4;
+                let back = pid == game;
                 let o = FindWindowW(std::ptr::null(), wide(OVERLAY_TITLE).as_ptr());
                 if o != 0 {
-                    ShowWindow(o, 0);
+                    ShowWindow(o, if back { SW_SHOWNOACTIVATE } else { SW_HIDE });
                 }
-                let b = BACKDROP.lock().map(|b| b.0).unwrap_or(0);
-                if b != 0 {
-                    ShowWindow(b, 0);
+                let (b, color) = BACKDROP.lock().map(|b| *b).unwrap_or((0, [0; 4]));
+                if b != 0 && (!back || color[3] > 0) {
+                    ShowWindow(b, if back { SW_SHOWNOACTIVATE } else { SW_HIDE });
                 }
             }
         }

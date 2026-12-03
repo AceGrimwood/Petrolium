@@ -17,13 +17,14 @@
    | Arch | `petrolium-0.2.0-1-x86_64.pkg.tar.zst` | `scripts/package-arch.sh`, `packaging/PKGBUILD` |
 
 The macOS app is not signed or notarized (no Apple developer account), so on first launch it must be
-opened with right-click > Open. Only Windows has the in-app **Check for updates**; the other systems
-install the new file by hand. The updater only looks at `Petrolium-Setup-*.exe`, so the other files do not affect it.
+opened with right-click > Open. Every system has the in-app **Check for updates**: it picks the file
+for how that copy was installed (installer, dmg, .deb, Arch package), so all four names must stay as they are.
 
 Installed copies pick it up from the **Check for updates** button: it reads the latest release of the
-`repository` in `Cargo.toml`, downloads the installer, checks it against the `.sha256`, then quits and
-runs the installer silently. The installer replaces the app in place and starts it again. A failed
-download or a checksum mismatch installs nothing.
+`repository` in `Cargo.toml`, downloads the file for its system, checks it against the `.sha256`, then
+installs it: the Windows installer runs silently; on Linux `pkexec` asks for the password and runs
+`apt-get install` / `pacman -U`; on macOS the app bundle is replaced from the dmg after the app quits.
+The new version is started again. A failed download or a checksum mismatch installs nothing.
 
 ## Fallback: release from this machine
 

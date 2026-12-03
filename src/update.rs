@@ -1,7 +1,8 @@
 //! In-app update from GitHub Releases: find the latest release of the repository named in
-//! Cargo.toml, download its installer, check it against the published SHA-256, and run it
-//! silently. The installer replaces the app in place and starts it again; anything failing
-//! before that leaves the installed version untouched.
+//! Cargo.toml, download the package for this system, check it against the published SHA-256,
+//! and install it: Windows' installer (silent), a .deb or Arch package (system password prompt),
+//! or the macOS app from the disk image. Anything failing before that leaves the installed
+//! version untouched.
 
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -10,7 +11,52 @@ use std::sync::{Arc, Mutex};
 
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
-const INSTALLER_PREFIX: &str = "Petrolium-Setup-";
+
+/// How this copy was installed, which says which release file updates it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    WindowsSetup,
+    MacDmg,
+    Deb,
+    Arch,
+}
+
+impl Kind {
+    /// This copy's kind; `None` for a build from source, which has nothing to update.
+    pub fn detect() -> Option<Kind> {
+        static KIND: std::sync::OnceLock<Option<Kind>> = std::sync::OnceLock::new();
+        *KIND.get_or_init(Self::find)
+    }
+
+    fn find() -> Option<Kind> {
+        if cfg!(windows) {
+            Some(Kind::WindowsSetup)
+        } else if cfg!(target_os = "macos") {
+            app_bundle().map(|_| Kind::MacDmg)
+        } else if Path::new("/var/lib/dpkg/info/petrolium.list").exists() {
+            Some(Kind::Deb)
+        } else if std::fs::read_dir("/var/lib/pacman/local").is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().strip_prefix("petrolium-").is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit())))) {
+            Some(Kind::Arch)
+        } else {
+            None
+        }
+    }
+
+    /// The release file name `.github/workflows/release.yml` publishes for `version`.
+    pub fn file_name(self, version: &str) -> String {
+        match self {
+            Kind::WindowsSetup => format!("Petrolium-Setup-{version}.exe"),
+            Kind::MacDmg => format!("Petrolium-{version}-macos.dmg"),
+            Kind::Deb => format!("petrolium_{version}-1_amd64.deb"),
+            Kind::Arch => format!("petrolium-{version}-1-x86_64.pkg.tar.zst"),
+        }
+    }
+}
+
+/// `/Applications/Petrolium.app` when running from an app bundle.
+fn app_bundle() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")).map(PathBuf::from)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -59,11 +105,11 @@ pub fn is_newer(tag: &str, current: &str) -> bool {
 }
 
 /// The release a `releases/latest` redirect points at: ".../releases/tag/v0.3.1" gives
-/// version 0.3.1 and the installer and checksum names `scripts/release.ps1` publishes.
-pub fn release_at(repo: &str, location: &str) -> Result<Release, String> {
+/// version 0.3.1, and the file for `kind` and its checksum.
+pub fn release_at(repo: &str, location: &str, kind: Kind) -> Result<Release, String> {
     let tag = location.split("/releases/tag/").nth(1).filter(|t| !t.is_empty()).ok_or("no release has been published yet")?;
     let version = tag.trim_start_matches(['v', 'V']).to_string();
-    let installer_name = format!("{INSTALLER_PREFIX}{version}.exe");
+    let installer_name = kind.file_name(&version);
     let base = format!("{repo}/releases/download/{tag}");
     Ok(Release {
         installer_url: format!("{base}/{installer_name}"),
@@ -96,7 +142,7 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
 /// `follow_redirects: false` also hands back 3xx/4xx replies instead of failing on them.
 fn agent(follow_redirects: bool) -> ureq::Agent {
     use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-    // Windows' own TLS and certificate store: no bundled crypto library or root list.
+    // The system's own TLS and certificate store: no bundled crypto library or root list.
     let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
     let c = ureq::Agent::config_builder().tls_config(tls).user_agent(format!("Petrolium/{CURRENT}"));
     let c = if follow_redirects { c } else { c.max_redirects(0).http_status_as_error(false) };
@@ -108,6 +154,7 @@ fn fetch_text(agent: &ureq::Agent, url: &str) -> Result<String, String> {
 }
 
 fn latest() -> Result<Option<Release>, String> {
+    let kind = Kind::detect().ok_or("this copy was built from source: update it with git pull and cargo build")?;
     let repo = REPOSITORY.trim_end_matches('/').trim_end_matches(".git");
     if !repo.starts_with("https://github.com/") {
         return Err("Cargo.toml's repository is not a GitHub address".into());
@@ -120,7 +167,7 @@ fn latest() -> Result<Option<Release>, String> {
         404 => return Err("the GitHub repository was not found (is it private?)".into()),
         s => return Err(format!("GitHub answered {s}")),
     };
-    let rel = release_at(repo, &location)?;
+    let rel = release_at(repo, &location, kind)?;
     Ok(is_newer(&rel.version, CURRENT).then_some(rel))
 }
 
@@ -141,6 +188,47 @@ fn download(r: &Release) -> Result<PathBuf, String> {
         return Err("the downloaded installer does not match its checksum; nothing was installed".into());
     }
     Ok(path)
+}
+
+/// Installs the verified file. On success the app must quit; the new version is started for it.
+fn apply(kind: Kind, path: &Path) -> Result<(), String> {
+    use std::process::Command;
+    // pkexec shows the desktop's own password prompt; cancelling it installs nothing.
+    let system_install = |program: &str, args: &[&str]| -> Result<(), String> {
+        let ok = Command::new("pkexec").arg(program).args(args).arg(path).status().map_err(|e| format!("could not ask for the system password (pkexec): {e}"))?;
+        if !ok.success() {
+            return Err("the package was not installed (password prompt cancelled or install failed)".into());
+        }
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        // The file was replaced in place: Linux shows it as "(deleted)" for the running copy.
+        let exe = PathBuf::from(exe.to_string_lossy().trim_end_matches(" (deleted)"));
+        Command::new(exe).spawn().map(|_| ()).map_err(|e| format!("installed, but could not restart: {e}"))
+    };
+    match kind {
+        Kind::WindowsSetup => Command::new(path)
+            .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("could not start the installer: {e}")),
+        Kind::Deb => system_install("apt-get", &["install", "-y", "--allow-downgrades"]),
+        Kind::Arch => system_install("pacman", &["-U", "--noconfirm"]),
+        Kind::MacDmg => {
+            // After this app quits: mount the image, replace the bundle, unmount, start it again.
+            let bundle = app_bundle().ok_or("not running from an app bundle")?;
+            let script = r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done
+m=$(mktemp -d) && hdiutil attach -nobrowse -quiet -mountpoint "$m" "$2" &&
+rm -rf "$3.old" && mv "$3" "$3.old" && ditto "$m/Petrolium.app" "$3" && rm -rf "$3.old"
+[ -d "$3" ] || mv "$3.old" "$3"
+hdiutil detach -quiet "$m"; open "$3""#;
+            Command::new("/bin/sh")
+                .args(["-c", script, "petrolium-update", &std::process::id().to_string()])
+                .arg(path)
+                .arg(&bundle)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("could not start the update: {e}"))
+        }
+    }
 }
 
 impl Updater {
@@ -176,19 +264,14 @@ impl Updater {
         self.run(
             on_change,
             move || {
-                if !cfg!(windows) {
-                    return State::Failed(format!("automatic install is Windows-only: download v{} from the Releases page", r.version));
-                }
+                let Some(kind) = Kind::detect() else { return State::Failed("built from source: nothing to install".into()) };
                 let path = match download(&r) {
                     Ok(p) => p,
                     Err(e) => return State::Failed(e),
                 };
-                let started = std::process::Command::new(&path)
-                    .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"])
-                    .spawn();
-                match started {
-                    Ok(_) => State::Installing,
-                    Err(e) => State::Failed(format!("could not start the installer: {e}")),
+                match apply(kind, &path) {
+                    Ok(()) => State::Installing,
+                    Err(e) => State::Failed(e),
                 }
             },
             State::Downloading,
@@ -213,12 +296,16 @@ mod tests {
     #[test]
     fn finds_installer_and_its_checksum() {
         let repo = "https://github.com/o/r";
-        let r = release_at(repo, "https://github.com/o/r/releases/tag/v0.3.1").unwrap();
+        let r = release_at(repo, "https://github.com/o/r/releases/tag/v0.3.1", Kind::WindowsSetup).unwrap();
         assert_eq!(r.version, "0.3.1");
         assert_eq!(r.installer_url, "https://github.com/o/r/releases/download/v0.3.1/Petrolium-Setup-0.3.1.exe");
         assert_eq!(r.checksum_url, "https://github.com/o/r/releases/download/v0.3.1/Petrolium-Setup-0.3.1.exe.sha256");
         // No releases yet: GitHub redirects to the releases list instead.
-        assert!(release_at(repo, "https://github.com/o/r/releases").is_err());
+        assert!(release_at(repo, "https://github.com/o/r/releases", Kind::Deb).is_err());
+        let d = release_at(repo, "https://github.com/o/r/releases/tag/v0.3.1", Kind::Deb).unwrap();
+        assert_eq!(d.installer_url, "https://github.com/o/r/releases/download/v0.3.1/petrolium_0.3.1-1_amd64.deb");
+        assert_eq!(Kind::Arch.file_name("0.3.1"), "petrolium-0.3.1-1-x86_64.pkg.tar.zst");
+        assert_eq!(Kind::MacDmg.file_name("0.3.1"), "Petrolium-0.3.1-macos.dmg");
     }
 
     #[test]
