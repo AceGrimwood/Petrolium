@@ -132,6 +132,12 @@ impl OverlayStyle {
         self.labels.get(s.index()).map(String::as_str).filter(|l| !l.trim().is_empty()).unwrap_or_else(|| crate::overlay::short(s))
     }
 
+    /// The line a stat joins in the grouped layout: its label if the user gave one, else its
+    /// group. Stats with the same label share a line.
+    pub fn line(&self, s: Stat) -> &str {
+        self.labels.get(s.index()).map(|l| l.trim()).filter(|l| !l.is_empty()).unwrap_or_else(|| s.group())
+    }
+
     pub fn mode(&self, s: Stat) -> Show {
         self.modes.get(s.index()).copied().unwrap_or_else(|| default_mode(s))
     }

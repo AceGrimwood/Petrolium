@@ -115,18 +115,18 @@ pub struct Row {
 }
 
 /// Text lines to draw (stats shown only as a graph, and per-core usage, are left out).
-/// Grouped: all stats of a group share one line, placed where the group first appears and named
-/// after it (or after its first stat's custom name, if the user gave one).
+/// Grouped: stats with the same label (their group's name unless the user typed one) share one
+/// line, placed where that label first appears.
 pub fn rows(o: &OverlayStyle) -> Vec<Row> {
     let mut out: Vec<Row> = Vec::new();
     for &stat in o.stats.iter().filter(|s| **s != Stat::CpuCores && o.mode(**s).text()) {
         if o.grouped {
-            if let Some(row) = out.iter_mut().find(|r| r.stats[0].group() == stat.group()) {
+            let line = o.line(stat);
+            if let Some(row) = out.iter_mut().find(|r| r.label == line) {
                 row.stats.push(stat);
                 continue;
             }
-            let custom = o.labels.get(stat.index()).map(|l| l.trim()).filter(|l| !l.is_empty());
-            out.push(Row { label: custom.unwrap_or(stat.group()).to_string(), stats: vec![stat] });
+            out.push(Row { label: line.to_string(), stats: vec![stat] });
         } else {
             out.push(Row { label: o.label(stat).to_string(), stats: vec![stat] });
         }
@@ -416,6 +416,23 @@ mod tests {
         o.grouped = true;
         o.labels[Stat::GpuTemp.index()] = "RTX".into();
         assert_eq!(rows(&o)[0].label, "RTX");
+    }
+
+    #[test]
+    fn grouped_lines_follow_the_labels() {
+        let mut o = OverlayStyle { stats: vec![Stat::GpuTemp, Stat::GameVram, Stat::MemClock, Stat::VramMb], ..Default::default() };
+        o.repair();
+        // Game VRAM sits in GPU by default; labelled MEM it joins the MEM line.
+        assert_eq!(rows(&o).iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["GPU", "MEM"]);
+        o.labels[Stat::GameVram.index()] = "MEM".into();
+        let r = rows(&o);
+        assert_eq!(r[1].stats, [Stat::GameVram, Stat::MemClock, Stat::VramMb]);
+        // A new label makes a new line.
+        o.labels[Stat::GameVram.index()] = " VRAM ".into();
+        o.labels[Stat::VramMb.index()] = "VRAM".into();
+        let r = rows(&o);
+        assert_eq!(r.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["GPU", "VRAM", "MEM"]);
+        assert_eq!(r[1].stats, [Stat::GameVram, Stat::VramMb]);
     }
 }
 

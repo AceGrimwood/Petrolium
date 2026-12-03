@@ -318,8 +318,11 @@ impl App {
                 tray::Action::ToggleAlwaysShow => self.settings.always_show = !self.settings.always_show,
                 tray::Action::ToggleAutostart => self.autostart = !self.autostart,
                 tray::Action::Quit => {
-                    self.quitting = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    // Closing through the window waits on the window system (seconds while it is
+                    // hidden in the tray). Nothing else needs ending: save and leave; PresentMon
+                    // ends with us (kill_with_us).
+                    store::save("settings.json", &self.settings);
+                    std::process::exit(0);
                 }
             }
         }
@@ -637,6 +640,22 @@ pub fn icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    // The window app has no console: keep the reason for a crash where it can be found.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let text = format!("v{} at unix {when}: {info}
+{}
+
+", update::CURRENT, std::backtrace::Backtrace::force_capture());
+        let path = store::path("crash.log");
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            use std::io::Write;
+            let _ = f.write_all(text.as_bytes());
+        }
+        default_hook(info);
+    }));
     if !winapi::claim_single_instance() {
         return Ok(());
     }

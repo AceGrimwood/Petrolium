@@ -117,7 +117,7 @@ pub fn show(ctx: &Context, o: &mut OverlayStyle, bad: Color32, content: &Content
                     });
                     ui.add_enabled(o.font.is_empty(), egui::Checkbox::new(&mut o.mono, "Monospace font"));
                     ui.checkbox(&mut o.show_units, "Units (°C, %, MB…)");
-                    ui.checkbox(&mut o.grouped, "One line per group (GPU, MEM, CPU, RAM, FPS)");
+                    ui.checkbox(&mut o.grouped, "One line per label (stats with the same label share a line)");
                     ui.add(egui::Slider::new(&mut o.cores_per_line, 1..=16).text("CPU cores per line"));
                     ui.checkbox(&mut o.show_clock, "Clock");
                     ui.horizontal(|ui| {
@@ -159,10 +159,11 @@ fn stat_list(ui: &mut Ui, o: &mut OverlayStyle) {
             let idx = stat.index();
             ui.add(egui::TextEdit::singleline(&mut o.labels[idx]).hint_text(if o.grouped { stat.group() } else { overlay::short(stat) }).desired_width(110.0));
             if color_button(ui, &mut o.label_colors[idx]) && o.grouped {
-                // A grouped line takes its first stat's color: keep the whole group in step.
-                let c = o.label_colors[idx];
-                for s in Stat::ALL.into_iter().filter(|s| s.group() == stat.group()) {
-                    o.label_colors[s.index()] = c;
+                // A grouped line takes its first stat's color: keep the whole line in step.
+                let (c, line) = (o.label_colors[idx], o.line(stat).to_string());
+                let same: Vec<usize> = Stat::ALL.into_iter().filter(|s| o.line(*s) == line).map(Stat::index).collect();
+                for i in same {
+                    o.label_colors[i] = c;
                 }
             }
             if o.label_colors[idx] != default_label_color(stat) && ui.small_button("default").clicked() {
