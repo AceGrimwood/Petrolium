@@ -9,12 +9,12 @@ use eframe::egui::{self, Align2, FontId, Mesh, Pos2, RichText, Sense, Shape, Str
 /// Round up to 1, 2 or 5 x 10^n so the axis top is a tidy number.
 fn nice_ceil(v: f32) -> f32 {
     let mag = 10f32.powf(v.max(1.0).log10().floor());
-    [1.0, 2.0, 5.0, 10.0].iter().map(|m| m * mag).find(|c| *c >= v).unwrap_or(10.0 * mag)
+    [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0].iter().map(|m| m * mag).find(|c| *c >= v).unwrap_or(10.0 * mag)
 }
 
-/// One graph: title row (name, min/max, current) over a plot of the last `graph_seconds`.
-pub fn graph(ui: &mut Ui, a: &Appearance, h: &History, stat: Stat, height: f32) {
-    let win = a.graph_seconds.max(10.0) as f64;
+/// One graph: title row (name, min/max, current) over a plot of the last `secs` seconds.
+pub fn graph(ui: &mut Ui, a: &Appearance, h: &History, stat: Stat, height: f32, secs: f32) {
+    let win = secs.max(10.0) as f64;
     let now = h.latest().map_or(0.0, |s| s.t);
     let pts: Vec<(f64, f32)> = h.window(win).filter_map(|s| Some((s.t, stat.value(s)?))).collect();
     let lo = pts.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
@@ -84,6 +84,9 @@ fn word_for(stat: Stat, v: f32, s: &Snapshot) -> (&'static str, Level) {
     }
 }
 
+/// Card width including frame margins and stroke.
+const CARD_W: f32 = 190.0 + 24.0 + 4.0;
+
 fn card(ui: &mut Ui, a: &Appearance, stat: Stat, s: &Snapshot, selected: bool) -> egui::Response {
     let value = stat.value(s);
     let (word, level) = value.map(|v| word_for(stat, v, s)).unwrap_or(("n/a", Level::Dim));
@@ -127,7 +130,7 @@ pub fn show(ui: &mut Ui, a: &mut Appearance, h: &History, selected: &mut Stat) {
             let (have, missing): (Vec<Stat>, Vec<Stat>) = Stat::ALL.iter().partition(|st| st.value(s).is_some());
             egui::ScrollArea::vertical().show(ui, |ui| {
                 for stat in have {
-                    graph(ui, a, h, stat, a.graph_height);
+                    graph(ui, a, h, stat, a.graph_height, a.graph_seconds);
                     ui.add_space(4.0);
                 }
                 if !missing.is_empty() {
@@ -141,16 +144,21 @@ pub fn show(ui: &mut Ui, a: &mut Appearance, h: &History, selected: &mut Stat) {
             });
         }
         DashboardView::Cards => {
-            ui.horizontal_wrapped(|ui| {
-                for stat in Stat::ALL {
+            // A grid, because horizontal_wrapped does not wrap framed widgets.
+            let cols = (((ui.available_width() + 8.0) / (CARD_W + 8.0)) as usize).max(1);
+            egui::Grid::new("cards").spacing([8.0, 8.0]).show(ui, |ui| {
+                for (i, stat) in Stat::ALL.into_iter().enumerate() {
                     if card(ui, a, stat, s, *selected == stat).clicked() {
                         *selected = stat;
+                    }
+                    if (i + 1) % cols == 0 {
+                        ui.end_row();
                     }
                 }
             });
             ui.add_space(8.0);
             if selected.value(s).is_some() {
-                graph(ui, a, h, *selected, 220.0);
+                graph(ui, a, h, *selected, 220.0, a.graph_seconds);
             }
         }
     }
@@ -164,7 +172,8 @@ mod tests {
     fn axis_top_is_a_tidy_number() {
         assert_eq!(nice_ceil(1890.0), 2000.0);
         assert_eq!(nice_ceil(8001.0), 10000.0);
-        assert_eq!(nice_ceil(73.0), 100.0);
+        assert_eq!(nice_ceil(73.0), 80.0);
+        assert_eq!(nice_ceil(2016.0), 2500.0);
         assert_eq!(nice_ceil(0.2), 1.0);
     }
 }

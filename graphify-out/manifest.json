@@ -1,50 +1,50 @@
 {
   "Cargo.toml": {
-    "mtime": 1796280835.4957407,
-    "seen": 1796281185.6685238,
-    "ast_hash": "bf1f91d176ce9764c14cc9d4ee2ed11a",
+    "mtime": 1796281798.8705747,
+    "seen": 1796281843.9608984,
+    "ast_hash": "e0a5b0d2c3d8cbfca72424cd7d5081c1",
     "semantic_hash": ""
   },
   "src/alerts.rs": {
-    "mtime": 1796280885.7536414,
-    "seen": 1796281185.6685314,
-    "ast_hash": "bfb77d1de20a54f4b80bca535adcccd8",
+    "mtime": 1796281830.8720062,
+    "seen": 1796281843.960906,
+    "ast_hash": "67c0792acf85f673354ba491a2100733",
     "semantic_hash": ""
   },
   "src/benchmark.rs": {
-    "mtime": 1796281399.9868875,
-    "seen": 1796281432.6116273,
-    "ast_hash": "f6519a177db7148e726aaeff583152fc",
+    "mtime": 1796281830.9245546,
+    "seen": 1796281843.9609096,
+    "ast_hash": "24c388b7d4ca2ac9b687c5872dbd2319",
     "semantic_hash": ""
   },
   "src/dashboard.rs": {
-    "mtime": 1796281165.676285,
-    "seen": 1796281185.6685371,
-    "ast_hash": "6ff0781fdba771d82be9b0e60aa982d1",
+    "mtime": 1796281831.0328674,
+    "seen": 1796281843.960914,
+    "ast_hash": "7e45db858ccc89dc21a281b0f5f503de",
     "semantic_hash": ""
   },
   "src/history.rs": {
-    "mtime": 1796280883.9059615,
-    "seen": 1796281185.6685388,
-    "ast_hash": "d69658d56a96ffa96a667d192fff07b5",
+    "mtime": 1796281830.8230138,
+    "seen": 1796281843.9609156,
+    "ast_hash": "c416123dfa12cf82563522936facf61b",
     "semantic_hash": ""
   },
   "src/main.rs": {
-    "mtime": 1796281131.1761932,
-    "seen": 1796281185.6685405,
-    "ast_hash": "3c5bf612f4e09351cf6ea6d7e510459a",
+    "mtime": 1796281806.7646766,
+    "seen": 1796281843.960917,
+    "ast_hash": "353b18f4c5005535d98cd66ba9ffaa67",
     "semantic_hash": ""
   },
   "src/overlay.rs": {
-    "mtime": 1796281399.9868875,
-    "seen": 1796281432.6116364,
-    "ast_hash": "ff96409151b477b18018fc946c244e19",
+    "mtime": 1796281788.8367133,
+    "seen": 1796281843.9609184,
+    "ast_hash": "017cea94e2dd7df94304d21f4ae0168b",
     "semantic_hash": ""
   },
   "src/sensors.rs": {
-    "mtime": 1796280921.4647324,
-    "seen": 1796281185.6685433,
-    "ast_hash": "bf8fdc8b706d8990f640b35c27c3f01b",
+    "mtime": 1796281830.978551,
+    "seen": 1796281843.9609199,
+    "ast_hash": "deac2a83fa25f392a97e299d79144c3e",
     "semantic_hash": ""
   },
   "src/store.rs": {
@@ -54,15 +54,27 @@
     "semantic_hash": ""
   },
   "src/words.rs": {
-    "mtime": 1796280882.9749029,
-    "seen": 1796281185.6685457,
-    "ast_hash": "26ff9ca70e3897f101d84eef945b01dc",
+    "mtime": 1796281762.8588955,
+    "seen": 1796281843.9609256,
+    "ast_hash": "c22969cd8b387b7025d0ece35312455c",
     "semantic_hash": ""
   },
   "description.md": {
     "mtime": 1796280851.7299216,
     "seen": 1796281185.6685472,
     "ast_hash": "35985ec9d02f6898460c309aefe628e3",
+    "semantic_hash": ""
+  },
+  "src/customize.rs": {
+    "mtime": 1796281788.8913105,
+    "seen": 1796281843.960912,
+    "ast_hash": "b4845af74c34af970a3ffec2eb895376",
+    "semantic_hash": ""
+  },
+  "src/theme.rs": {
+    "mtime": 1796281830.773854,
+    "seen": 1796281843.9609241,
+    "ast_hash": "e37fa6438579f1ff7fcb83c3d889b488",
     "semantic_hash": ""
   }
 }

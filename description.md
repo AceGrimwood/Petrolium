@@ -18,7 +18,7 @@ Other tools = confusing. Tiny graphs, no labels, settings everywhere. Petrolium 
 
 ## Features
 
-**Dashboard** — big cards, plain words ("cool" / "warm" / "hot" / "throttling"). History graph on tap. Trackable stats:
+**Dashboard** — two views. *Monitoring* (default, Afterburner-style): one stacked graph per stat, red line on black, min/max and current value. *Cards*: big cards with plain words ("cool" / "warm" / "hot" / "throttling") and a graph of the selected stat. Trackable stats:
 
 | Stat | Source | Status |
 |---|---|---|
@@ -43,7 +43,9 @@ Other tools = confusing. Tiny graphs, no labels, settings everywhere. Petrolium 
 
 **Benchmark** — built in, no extra app. Renders a fixed GPU-heavy scene for 30 s while sampling sensors. Reports FPS avg / 1% low / min / max, temp, power, throttle events. Saves past runs and compares against the previous one. Same scene every time, so runs are comparable on one machine (not across machines or against other tools).
 
-**History** — a session is recorded while the app is open (1 sample/s, last hour in memory). Shown in-app. CSV export button.
+**Appearance** — default look is MSI Afterburner (dark grey, red graphs on black). Five themes (Afterburner, Dark, Light, Midnight, Terminal), then everything is editable: UI scale, font size, corner rounding, 8 UI colors, graph height / time window / line width / fill / background / grid, a line color per stat, and full overlay styling (stats, text size, width, position, units, colors). Saved automatically; "Reset everything" restores defaults.
+
+**History** — a session is recorded while the app is open (1 sample/s, last hour in memory). Shown as a graph over the recorded time. CSV export button.
 
 **Alerts** — "tell me if temp > X." Off by default. Shown as a banner in-app and on the overlay.
 
@@ -66,7 +68,9 @@ src/main.rs       window, tabs, app state
 src/sensors.rs    Snapshot + sampler thread (NVML, sysinfo)
 src/words.rs      numbers -> plain words, colors
 src/history.rs    ring buffer, CSV export
-src/dashboard.rs  cards + history graph
+src/dashboard.rs  monitoring graphs + cards
+src/theme.rs      appearance model, themes, egui styling
+src/customize.rs  Appearance + overlay settings tabs
 src/overlay.rs    overlay window + presets
 src/benchmark.rs  scene, run, stats, saved runs
 src/alerts.rs     threshold checks

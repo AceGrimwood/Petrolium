@@ -42,6 +42,8 @@ struct App {
     scale_edit: f32,
     overlay_on: bool,
     bench: benchmark::Benchmark,
+    /// Window size before a benchmark enlarged it.
+    size_before_bench: Option<egui::Vec2>,
     runs: Vec<benchmark::Run>,
     note: String,
 }
@@ -65,6 +67,7 @@ impl App {
             settings,
             overlay_on: false,
             bench: Default::default(),
+            size_before_bench: None,
             runs: store::load("benchmarks.json"),
             note: String::new(),
         }
@@ -113,15 +116,24 @@ impl eframe::App for App {
             Tab::Benchmark => {
                 if self.bench.running() {
                     ui.add(egui::ProgressBar::new(self.bench.progress()).text("Running… keep this window visible"));
+                    let mut finished = false;
                     if ui.button("Cancel").clicked() {
                         self.bench.cancel();
+                        finished = true;
                     } else if let Some(run) = self.bench.frame(ui, &self.gpu_name) {
                         self.runs.push(run);
                         store::save("benchmarks.json", &self.runs);
+                        finished = true;
+                    }
+                    if finished {
+                        if let Some(size) = self.size_before_bench.take() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+                        }
                     }
                 } else {
                     ui.label(format!("Draws a fixed scene for {} s and records FPS, temperature, power and throttling.", benchmark::DURATION.as_secs()));
                     if ui.button("Start benchmark").clicked() {
+                        self.size_before_bench = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size());
                         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(benchmark::SCENE + egui::vec2(40.0, 160.0)));
                         self.bench.start();
                     }
@@ -131,6 +143,16 @@ impl eframe::App for App {
             }
             Tab::History => {
                 ui.label("Recorded while the app is open (last hour, 1 sample per second).");
+                ui.horizontal_wrapped(|ui| {
+                    for stat in sensors::Stat::ALL {
+                        ui.selectable_value(&mut self.selected, stat, stat.label());
+                    }
+                });
+                if self.history.latest().is_some_and(|s| self.selected.value(s).is_some()) {
+                    dashboard::graph(ui, &self.settings.appearance, &self.history, self.selected, 260.0, self.history.latest().map_or(60.0, |s| s.t as f32).max(60.0));
+                } else {
+                    ui.label("No data for this stat on this system.");
+                }
                 if ui.button("Export CSV").clicked() {
                     let secs = self.history.latest().map_or(0.0, |s| s.t);
                     let path = store::path(&format!("history-{secs:.0}s.csv"));
