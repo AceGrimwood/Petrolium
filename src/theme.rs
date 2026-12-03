@@ -34,6 +34,8 @@ pub struct OverlayStyle {
     pub font_size: f32,
     /// Monospace digits instead of the proportional font.
     pub mono: bool,
+    /// Installed font family for the overlay; empty = built-in font (monospace if `mono`).
+    pub font: String,
     /// Offset from the game window's top-left corner, in screen pixels.
     pub pos: [f32; 2],
     pub show_units: bool,
@@ -60,6 +62,7 @@ impl Default for OverlayStyle {
             stats: crate::overlay::Preset::Detailed.stats().to_vec(),
             font_size: 20.0,
             mono: false,
+            font: String::new(),
             pos: [12.0, 12.0],
             show_units: true,
             grouped: true,
@@ -151,6 +154,8 @@ impl OverlayStyle {
 pub struct Appearance {
     pub ui_scale: f32,
     pub font_size: f32,
+    /// Installed font family for the interface; empty = built-in font.
+    pub font: String,
     pub rounding: f32,
     pub window_bg: Rgba,
     pub panel_bg: Rgba,
@@ -177,6 +182,7 @@ impl Default for Appearance {
         let mut a = Self {
             ui_scale: 1.0,
             font_size: 14.0,
+            font: String::new(),
             rounding: 2.0,
             window_bg: [0; 4],
             panel_bg: [0; 4],

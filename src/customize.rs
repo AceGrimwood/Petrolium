@@ -38,6 +38,10 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
             a.ui_scale = *scale_edit;
         }
         ui.add(egui::Slider::new(&mut a.font_size, 10.0..=24.0).text("Font size"));
+        ui.horizontal(|ui| {
+            ui.label("Font:");
+            crate::fonts::picker(ui, "ui-font", &mut a.font);
+        });
         ui.add(egui::Slider::new(&mut a.rounding, 0.0..=12.0).text("Corner rounding"));
 
         ui.add_space(8.0);
@@ -159,7 +163,9 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.checkbox(e.enabled, "Show the overlay over games (Ctrl+Alt+O)");
         ui.checkbox(e.always_show, "Always show it, also when no game is in front");
-        ui.checkbox(e.autostart, "Start Petrolium with Windows (hidden in the tray)");
+        if cfg!(windows) {
+            ui.checkbox(e.autostart, "Start Petrolium with Windows (hidden in the tray)");
+        }
         ui.label("A game is a program drawing frames that fills its screen, or one you made a profile for. The overlay sits in its top-left corner.");
         ui.label("Works over windowed and borderless games, not exclusive fullscreen.");
         ui.label("Hotkeys: Ctrl+Alt+O on/off. Ctrl+Alt+P cycles Auto, Default, then each profile. Ctrl+Alt+B records a benchmark of the game.");

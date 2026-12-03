@@ -4,15 +4,25 @@ mod benchmark;
 mod customize;
 mod dashboard;
 mod editor;
+mod fonts;
 mod fps;
+mod gpu_sysfs;
 mod history;
 mod overlay;
 mod profiles;
 mod sensors;
 mod store;
 mod theme;
+#[cfg(any(windows, target_os = "macos"))]
+mod tray;
+#[cfg(not(any(windows, target_os = "macos")))]
+#[path = "tray_none.rs"]
 mod tray;
 mod update;
+#[cfg(windows)]
+mod winapi;
+#[cfg(not(windows))]
+#[path = "winapi_other.rs"]
 mod winapi;
 mod words;
 
@@ -127,7 +137,7 @@ impl App {
         let tray = tray::Tray::new(move || tray_ctx.request_repaint()).map_err(|e| eprintln!("tray: {e}")).ok();
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = cc.egui_ctx.clone();
-        let gpu_name = sensors::spawn(tx, move || ctx.request_repaint()).unwrap_or_else(|| "No NVIDIA GPU found".into());
+        let gpu_name = sensors::spawn(tx, move || ctx.request_repaint()).unwrap_or_else(|| "No supported GPU found".into());
         let mut settings: Settings = store::load("settings.json");
         settings.appearance.repair();
         settings.upgrade();
@@ -361,6 +371,8 @@ impl eframe::App for App {
     /// Runs every frame, also while the window is hidden in the tray (then `ui` does not run):
     /// sensors, hotkeys, tray, saving, and the overlay and its editor.
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let overlay_fonts: Vec<&str> = std::iter::once(self.settings.appearance.overlay.font.as_str()).chain(self.settings.profiles.iter().map(|p| p.style.font.as_str())).collect();
+        fonts::sync(ctx, &self.settings.appearance.font, &overlay_fonts);
         if self.hide_on_start {
             // eframe shows the window once its first frame is drawn; keep hiding it until that is past.
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
@@ -537,7 +549,8 @@ impl eframe::App for App {
     /// editor paint over all of it, the overlay leaves it where nothing is drawn.
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         let k = overlay::KEY;
-        [k[0] as f32 / 255.0, k[1] as f32 / 255.0, k[2] as f32 / 255.0, 1.0]
+        // Elsewhere the overlay window is truly transparent instead.
+        [k[0] as f32 / 255.0, k[1] as f32 / 255.0, k[2] as f32 / 255.0, if cfg!(windows) { 1.0 } else { 0.0 }]
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

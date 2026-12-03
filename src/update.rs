@@ -176,6 +176,9 @@ impl Updater {
         self.run(
             on_change,
             move || {
+                if !cfg!(windows) {
+                    return State::Failed(format!("automatic install is Windows-only: download v{} from the Releases page", r.version));
+                }
                 let path = match download(&r) {
                     Ok(p) => p,
                     Err(e) => return State::Failed(e),

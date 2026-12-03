@@ -4,14 +4,21 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read};
+#[cfg(windows)]
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(windows)]
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 const PRESENTMON: &[u8] = include_bytes!("../vendor/presentmon/PresentMon.exe");
+#[cfg(windows)]
 const PRESENTMON_LICENSE: &[u8] = include_bytes!("../vendor/presentmon/LICENSE.txt");
+#[cfg(windows)]
 const PRESENTMON_FILE: &str = "PresentMon-2.6.0.exe";
+#[cfg(windows)]
 const SESSION: &str = "Petrolium";
 /// How much frame history is kept per process (for 1% low and the frame-time graph).
 const KEEP: Duration = Duration::from_secs(10);
@@ -89,6 +96,7 @@ impl Columns {
 }
 
 /// Writes the bundled PresentMon (and its MIT notice) next to the settings, once per version.
+#[cfg(windows)]
 fn extract() -> std::io::Result<PathBuf> {
     let exe = crate::store::path(PRESENTMON_FILE);
     if let Some(dir) = exe.parent() {
@@ -104,31 +112,37 @@ fn extract() -> std::io::Result<PathBuf> {
     Ok(exe)
 }
 
+/// Starts PresentMon, which reports every present event on stdout as CSV.
+#[cfg(windows)]
+fn launch() -> Result<Child, String> {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    use std::os::windows::process::CommandExt;
+    let exe = extract().map_err(|e| format!("could not unpack PresentMon to {}: {e}", crate::store::path(PRESENTMON_FILE).display()))?;
+    Command::new(exe)
+        .args(["--output_stdout", "--stop_existing_session", "--session_name", SESSION, "--no_track_input"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("could not start PresentMon: {e}"))
+}
+
+/// PresentMon reads Windows' ETW events; nothing equivalent is wired up elsewhere.
+#[cfg(not(windows))]
+fn launch() -> Result<Child, String> {
+    Err("FPS capture is only available on Windows".into())
+}
+
 impl Fps {
     /// Starts capturing every process. `on_change` is called when frames or status arrive.
     pub fn start(on_change: impl Fn() + Send + Sync + 'static) -> Fps {
         let shared = Arc::new(Mutex::new(Shared { status: Status::Starting, procs: HashMap::new(), recording: None }));
         let fail = |shared: &Arc<Mutex<Shared>>, msg: String| shared.lock().unwrap().status = Status::Failed(msg);
-        let exe = match extract() {
-            Ok(p) => p,
-            Err(e) => {
-                fail(&shared, format!("could not unpack PresentMon to {}: {e}", crate::store::path(PRESENTMON_FILE).display()));
-                return Fps { shared, child: None };
-            }
-        };
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        use std::os::windows::process::CommandExt;
-        let spawned = Command::new(exe)
-            .args(["--output_stdout", "--stop_existing_session", "--session_name", SESSION, "--no_track_input"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn();
-        let mut child = match spawned {
+        let mut child = match launch() {
             Ok(c) => c,
             Err(e) => {
-                fail(&shared, format!("could not start PresentMon: {e}"));
+                fail(&shared, e);
                 return Fps { shared, child: None };
             }
         };

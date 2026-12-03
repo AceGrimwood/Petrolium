@@ -70,6 +70,8 @@ pub const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 
 pub struct Sampler {
     nvml: Option<Nvml>,
+    /// AMD/Intel card on Linux, used only when there is no NVIDIA one.
+    sysfs: Option<crate::gpu_sysfs::SysfsGpu>,
     sys: System,
     start: Instant,
 }
@@ -78,11 +80,13 @@ impl Sampler {
     pub fn new() -> Self {
         let mut sys = System::new();
         sys.refresh_cpu_all();
-        Self { nvml: Nvml::init().ok(), sys, start: Instant::now() }
+        let nvml = Nvml::init().ok();
+        let sysfs = if nvml.as_ref().is_some_and(|n| n.device_by_index(0).is_ok()) { None } else { crate::gpu_sysfs::SysfsGpu::detect() };
+        Self { nvml, sysfs, sys, start: Instant::now() }
     }
 
     pub fn gpu_name(&self) -> Option<String> {
-        self.nvml.as_ref()?.device_by_index(0).ok()?.name().ok()
+        self.nvml.as_ref().and_then(|n| n.device_by_index(0).ok()?.name().ok()).or_else(|| self.sysfs.as_ref().map(|g| g.name.clone()))
     }
 
     pub fn sample(&mut self) -> Snapshot {
@@ -102,6 +106,10 @@ impl Sampler {
             s.power_w = dev.power_usage().ok().map(|mw| mw as f32 / 1000.0);
             s.power_limit_w = dev.enforced_power_limit().ok().map(|mw| mw as f32 / 1000.0);
             s.throttle = dev.current_throttle_reasons().ok().and_then(throttle_reason);
+        }
+
+        if let Some(g) = &self.sysfs {
+            g.fill(&mut s);
         }
 
         self.sys.refresh_cpu_all();
