@@ -267,6 +267,8 @@ unsafe extern "system" {
     fn RegDeleteValueW(key: isize, name: *const u16) -> i32;
     fn RegQueryValueExW(key: isize, name: *const u16, reserved: *mut u32, ty: *mut u32, data: *mut u8, len: *mut u32) -> i32;
     fn RegCloseKey(key: isize) -> i32;
+    fn RegOpenKeyExW(key: isize, sub: *const u16, options: u32, sam: u32, out: *mut isize) -> i32;
+    fn RegEnumKeyExW(key: isize, index: u32, name: *mut u16, len: *mut u32, reserved: *mut u32, class: *mut u16, class_len: *mut u32, time: *mut u64) -> i32;
     fn AllocateAndInitializeSid(authority: *const [u8; 6], count: u8, s0: u32, s1: u32, s2: u32, s3: u32, s4: u32, s5: u32, s6: u32, s7: u32, sid: *mut isize) -> i32;
     fn CheckTokenMembership(token: isize, sid: isize, is_member: *mut i32) -> i32;
     fn FreeSid(sid: isize) -> isize;
@@ -302,6 +304,8 @@ unsafe extern "system" {
     fn Process32FirstW(snapshot: isize, entry: *mut ProcessEntry) -> i32;
     fn Process32NextW(snapshot: isize, entry: *mut ProcessEntry) -> i32;
     fn CloseHandle(h: isize) -> i32;
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+    fn QueryFullProcessImageNameW(process: isize, flags: u32, name: *mut u16, len: *mut u32) -> i32;
     fn GetLocalTime(t: *mut [u16; 8]);
 }
 
@@ -466,6 +470,8 @@ pub struct Foreground {
     pub rect: [i32; 4],
     /// Covers its whole monitor (fullscreen or borderless), as games usually do.
     pub covers_monitor: bool,
+    /// Windows itself counts the program as a game (see `windows_game`).
+    pub windows_game: bool,
 }
 
 pub fn foreground() -> Option<Foreground> {
@@ -485,8 +491,74 @@ pub fn foreground() -> Option<Foreground> {
             && rect[1] <= mi.monitor[1]
             && rect[2] >= mi.monitor[2]
             && rect[3] >= mi.monitor[3];
-        Some(Foreground { pid, exe: exe_name(pid), rect, covers_monitor })
+        Some(Foreground { pid, exe: exe_name(pid), rect, covers_monitor, windows_game: windows_game(pid) })
     }
+}
+
+/// Full path of a running program, lowercased. None for processes that refuse to be opened.
+fn exe_path(pid: u32) -> Option<String> {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h == 0 {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0;
+        CloseHandle(h);
+        ok.then(|| String::from_utf16_lossy(&buf[..len as usize]).to_lowercase())
+    }
+}
+
+/// Whether Windows counts the program as a game: Game Bar and Game Mode keep the programs they
+/// recognize (from Microsoft's list of known games, or "Remember this is a game" in Game Bar)
+/// under HKCU\System\GameConfigStore\Children, each with its full path in MatchedExeFullPath.
+/// The list is re-read at most every 30 s, as Windows adds games it recognizes.
+pub fn windows_game(pid: u32) -> bool {
+    static LIST: std::sync::Mutex<Option<(std::time::Instant, Vec<String>)>> = std::sync::Mutex::new(None);
+    let Some(path) = exe_path(pid) else { return false };
+    let mut list = LIST.lock().unwrap();
+    if list.as_ref().is_none_or(|(at, _)| at.elapsed() > std::time::Duration::from_secs(30)) {
+        *list = Some((std::time::Instant::now(), game_config_store()));
+    }
+    list.as_ref().is_some_and(|(_, games)| games.contains(&path))
+}
+
+/// MatchedExeFullPath of every entry in Windows' game list, lowercased.
+fn game_config_store() -> Vec<String> {
+    const KEY_READ: u32 = 0x20019;
+    let mut out = Vec::new();
+    unsafe {
+        let mut key = 0isize;
+        if RegOpenKeyExW(HKEY_CURRENT_USER, wide(r"System\GameConfigStore\Children").as_ptr(), 0, KEY_READ, &mut key) != 0 {
+            return out;
+        }
+        for i in 0.. {
+            let mut name = [0u16; 256];
+            let mut len = name.len() as u32;
+            if RegEnumKeyExW(key, i, name.as_mut_ptr(), &mut len, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != 0 {
+                break;
+            }
+            let mut child = 0isize;
+            if RegOpenKeyExW(key, name.as_ptr(), 0, KEY_READ, &mut child) != 0 {
+                continue;
+            }
+            let mut buf = [0u16; 1024];
+            let mut bytes = (buf.len() * 2) as u32;
+            let mut ty = 0u32;
+            if RegQueryValueExW(child, wide("MatchedExeFullPath").as_ptr(), std::ptr::null_mut(), &mut ty, buf.as_mut_ptr() as *mut u8, &mut bytes) == 0 {
+                let chars = (bytes as usize / 2).min(buf.len());
+                let len = buf[..chars].iter().position(|c| *c == 0).unwrap_or(chars);
+                if len > 0 {
+                    out.push(String::from_utf16_lossy(&buf[..len]).to_lowercase());
+                }
+            }
+            RegCloseKey(child);
+        }
+        RegCloseKey(key);
+    }
+    out
 }
 
 unsafe extern "system" fn collect_window(hwnd: isize, out: isize) -> i32 {
@@ -636,4 +708,15 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     };
     unsafe { RegCloseKey(key) };
     if rc == 0 { Ok(()) } else { Err(format!("Windows refused the startup change (error {rc})")) }
+}
+
+#[cfg(test)]
+mod game_list_tests {
+    #[test]
+    #[ignore] // reads this machine's game list: cargo test -- --ignored windows_game_list --nocapture
+    fn windows_game_list() {
+        let games = super::game_config_store();
+        println!("{} games, e.g. {:?}", games.len(), games.iter().find(|g| g.ends_with("javaw.exe")));
+        assert!(!games.is_empty());
+    }
 }

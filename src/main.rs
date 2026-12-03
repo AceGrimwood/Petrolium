@@ -281,7 +281,7 @@ impl App {
         let capturing = self.fps.status() == fps::Status::Running && !self.fps.stalled();
         let rendering = capturing.then(|| self.fps.rendering().contains(&f.pid));
         let busy = capturing && self.settings.busy_windows && self.fps.live(f.pid).is_some_and(|l| l.fps >= MIN_GAME_FPS);
-        profiles::game_in_front(&self.settings.games, &self.settings.profiles, f.exe.as_deref(), f.covers_monitor, rendering, busy).then_some(f.pid)
+        profiles::game_in_front(&self.settings.games, &self.settings.profiles, f.exe.as_deref(), f.windows_game, f.covers_monitor, rendering, busy).then_some(f.pid)
     }
 
     /// The last game found stays the game: switched back to, it shows at once, before it draws

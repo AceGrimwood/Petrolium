@@ -65,9 +65,10 @@ pub fn ordinary(exe: &str) -> bool {
     exe.eq_ignore_ascii_case("explorer.exe") || NOT_GAMES.iter().any(|n| n.eq_ignore_ascii_case(exe))
 }
 
-pub fn game_in_front(games: &[String], profiles: &[Profile], exe: Option<&str>, covers_monitor: bool, rendering: Option<bool>, busy: bool) -> bool {
-    // Listed: no waiting for frames, which a game just switched to may not have sent yet.
-    if is_game(games, profiles, exe) {
+/// `windows_game`: Windows itself counts the program as a game (Game Bar's list).
+pub fn game_in_front(games: &[String], profiles: &[Profile], exe: Option<&str>, windows_game: bool, covers_monitor: bool, rendering: Option<bool>, busy: bool) -> bool {
+    // Listed, here or by Windows: no waiting for frames, which a game just switched to may not have sent yet.
+    if windows_game || is_game(games, profiles, exe) {
         return true;
     }
     let desktop = exe.is_none_or(|e| e.eq_ignore_ascii_case("explorer.exe"));
@@ -119,30 +120,32 @@ mod tests {
     fn game_detection_needs_frames_and_fullscreen_or_profile() {
         let ps = [prof("A", "a.exe")];
         // fullscreen and drawing frames
-        assert!(game_in_front(&[], &ps, Some("x.exe"), true, Some(true), false));
+        assert!(game_in_front(&[], &ps, Some("x.exe"), false, true, Some(true), false));
         // windowed, drawing frames, but unknown: an ordinary app
-        assert!(!game_in_front(&[], &ps, Some("x.exe"), false, Some(true), false));
+        assert!(!game_in_front(&[], &ps, Some("x.exe"), false, false, Some(true), false));
         // windowed game with a profile
-        assert!(game_in_front(&[], &ps, Some("a.exe"), false, Some(true), false));
+        assert!(game_in_front(&[], &ps, Some("a.exe"), false, false, Some(true), false));
         // listed: a game even before its frames arrive
-        assert!(game_in_front(&["b.exe".into()], &ps, Some("b.exe"), false, Some(false), false));
-        assert!(game_in_front(&[], &ps, Some("a.exe"), false, Some(false), false));
+        assert!(game_in_front(&["b.exe".into()], &ps, Some("b.exe"), false, false, Some(false), false));
+        assert!(game_in_front(&[], &ps, Some("a.exe"), false, false, Some(false), false));
         // not drawing frames and not listed: never
-        assert!(!game_in_front(&[], &ps, Some("x.exe"), true, Some(false), false));
+        assert!(!game_in_front(&[], &ps, Some("x.exe"), false, true, Some(false), false));
         // the desktop covers the screen but is not a game
-        assert!(!game_in_front(&[], &ps, Some("explorer.exe"), true, Some(true), false));
+        assert!(!game_in_front(&[], &ps, Some("explorer.exe"), false, true, Some(true), false));
         // without FPS capture: fullscreen or profile
-        assert!(game_in_front(&[], &ps, Some("x.exe"), true, None, false));
-        assert!(!game_in_front(&[], &ps, Some("x.exe"), false, None, false));
+        assert!(game_in_front(&[], &ps, Some("x.exe"), false, true, None, false));
+        assert!(!game_in_front(&[], &ps, Some("x.exe"), false, false, None, false));
     }
 
     #[test]
     fn busy_windowed_program_is_a_game_unless_ordinary() {
         let ps = [prof("A", "a.exe")];
-        assert!(game_in_front(&[], &ps, Some("rpcs3.exe"), false, Some(true), true));
-        assert!(!game_in_front(&[], &ps, Some("rpcs3.exe"), false, Some(true), false));
-        assert!(!game_in_front(&[], &ps, Some("Chrome.exe"), false, Some(true), true));
-        assert!(!game_in_front(&[], &ps, Some("rpcs3.exe"), false, Some(false), true));
+        assert!(game_in_front(&[], &ps, Some("rpcs3.exe"), false, false, Some(true), true));
+        assert!(!game_in_front(&[], &ps, Some("rpcs3.exe"), false, false, Some(true), false));
+        assert!(!game_in_front(&[], &ps, Some("Chrome.exe"), false, false, Some(true), true));
+        assert!(!game_in_front(&[], &ps, Some("rpcs3.exe"), false, false, Some(false), true));
+        // Windows' own game list counts like ours, before any frames.
+        assert!(game_in_front(&[], &ps, Some("javaw.exe"), true, false, Some(false), false));
     }
 
     #[test]

@@ -41,6 +41,8 @@ pub struct Foreground {
     /// Screen rectangle in physical pixels: left, top, right, bottom.
     pub rect: [i32; 4],
     pub covers_monitor: bool,
+    /// Windows' own game list; there is no such list here.
+    pub windows_game: bool,
 }
 
 pub static OVERLAY_FOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -137,7 +139,7 @@ pub fn foreground() -> Option<Foreground> {
     #[cfg(target_os = "linux")]
     {
         let (pid, rect, covers_monitor) = x11::get()?.active()?;
-        Some(Foreground { pid, exe: exe_name(pid), rect, covers_monitor })
+        Some(Foreground { pid, exe: exe_name(pid), rect, covers_monitor, windows_game: false })
     }
     #[cfg(target_os = "macos")]
     {
@@ -146,7 +148,7 @@ pub fn foreground() -> Option<Foreground> {
         let ws = objc2_app_kit::NSWorkspace::sharedWorkspace();
         let app = ws.frontmostApplication()?;
         let pid = app.processIdentifier() as u32;
-        Some(Foreground { pid, exe: exe_name(pid), rect: [0; 4], covers_monitor: false })
+        Some(Foreground { pid, exe: exe_name(pid), rect: [0; 4], covers_monitor: false, windows_game: false })
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     None
