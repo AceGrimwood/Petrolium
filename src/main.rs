@@ -97,13 +97,17 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.heading("Petrolium");
                 ui.label(&self.gpu_name);
-                ui.separator();
-                self.tab_button(ui, Tab::Dashboard, "Dashboard");
-                self.tab_button(ui, Tab::Overlay, "Overlay");
-                self.tab_button(ui, Tab::Benchmark, "Benchmark");
-                self.tab_button(ui, Tab::History, "History");
-                self.tab_button(ui, Tab::Alerts, "Alerts");
-                self.tab_button(ui, Tab::Appearance, "Appearance");
+            });
+            // Own row + scroll: at a large UI scale the tabs must never become unreachable.
+            egui::ScrollArea::horizontal().id_salt("tab-scroll").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    self.tab_button(ui, Tab::Dashboard, "Dashboard");
+                    self.tab_button(ui, Tab::Overlay, "Overlay");
+                    self.tab_button(ui, Tab::Benchmark, "Benchmark");
+                    self.tab_button(ui, Tab::History, "History");
+                    self.tab_button(ui, Tab::Alerts, "Alerts");
+                    self.tab_button(ui, Tab::Appearance, "Appearance");
+                });
             });
             for msg in &firing {
                 ui.colored_label(self.settings.appearance.level(theme::Level::Bad), format!("⚠ {msg}"));
