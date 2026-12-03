@@ -2,7 +2,7 @@
 
 GPU/CPU monitor and in-game overlay for Windows. Read-only replacement for MSI Afterburner's monitoring: no overclocking.
 
-100% Vibecoded, but somehow it does the job better than Afterburner in terms of usability.
+100% Vibecoded, but somehow it does the job better than Afterburner in terms of usability. It's my first Public repo, please be gentle.
 
 ## Install
 
