@@ -1,17 +1,17 @@
 # Graph Report - Petrolium  (2026-12-03)
 
 ## Corpus Check
-- 13 files · ~6,172 words
+- 13 files · ~6,194 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 2 file(s) not represented in the graph (top: (none) 2)
 
 ## Summary
-- 212 nodes · 387 edges · 11 communities (10 shown, 1 thin omitted)
+- 212 nodes · 385 edges · 10 communities (9 shown, 1 thin omitted)
 - Extraction: 95% EXTRACTED · 5% INFERRED · 0% AMBIGUOUS · INFERRED: 18 edges (avg confidence: 0.71)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `5bd611ca`
+- Built from commit: `4be578f2`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -23,7 +23,6 @@
 - sensors.rs
 - overlay.rs
 - Petrolium
-- Theme
 - petrolium
 - theme.rs
 - store.rs
@@ -37,25 +36,25 @@
 6. `Level` - 12 edges
 7. `color()` - 12 edges
 8. `Theme` - 10 edges
-9. `graph()` - 9 edges
-10. `card()` - 9 edges
+9. `Tab` - 9 edges
+10. `Benchmark` - 9 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `graph()` --calls--> `color()`  [INFERRED]
-  src/dashboard.rs → src/theme.rs
-- `card()` --calls--> `color()`  [INFERRED]
-  src/dashboard.rs → src/theme.rs
-- `show()` --calls--> `color()`  [INFERRED]
-  src/dashboard.rs → src/theme.rs
 - `Settings` --references--> `Appearance`  [INFERRED]
   src/main.rs → src/theme.rs
 - `App` --references--> `Benchmark`  [INFERRED]
   src/main.rs → src/benchmark.rs
+- `App` --references--> `Run`  [INFERRED]
+  src/main.rs → src/benchmark.rs
+- `App` --references--> `History`  [INFERRED]
+  src/main.rs → src/history.rs
+- `App` --references--> `Snapshot`  [INFERRED]
+  src/main.rs → src/sensors.rs
 
 ## Import Cycles
 - 1-file cycle: `src/dashboard.rs -> src/dashboard.rs`
 
-## Communities (11 total, 1 thin omitted)
+## Communities (10 total, 1 thin omitted)
 
 ### Community 0 - "App"
 Cohesion: 0.09
@@ -85,13 +84,9 @@ Nodes (16): MARGIN, Preset, .ALL, Detailed, Esports, Minimal, short(), show() (+
 Cohesion: 0.22
 Nodes (8): Features, For who, Layout, Petrolium, Platform & scope, Tech, What it won't do, Why
 
-### Community 7 - "Theme"
-Cohesion: 0.25
-Nodes (7): Theme, Afterburner, .ALL, Dark, Light, Midnight, Terminal
-
 ### Community 9 - "theme.rs"
-Cohesion: 0.13
-Nodes (14): appearance_tab(), overlay_tab(), pick(), Appearance, apply(), color(), DashboardView, Cards (+6 more)
+Cohesion: 0.10
+Nodes (21): appearance_tab(), overlay_tab(), pick(), Appearance, apply(), color(), DashboardView, Cards (+13 more)
 
 ### Community 10 - "store.rs"
 Cohesion: 0.36
@@ -106,7 +101,7 @@ Nodes (3): load(), path(), save()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Stat` connect `Stat` to `App`, `Snapshot`, `sensors.rs`, `overlay.rs`, `theme.rs`?**
-  _High betweenness centrality (0.256) - this node is a cross-community bridge._
+  _High betweenness centrality (0.261) - this node is a cross-community bridge._
 - **Are the 5 inferred relationships involving `App` (e.g. with `Benchmark` and `Run`) actually correct?**
   _`App` has 5 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `Dashboard`, `Overlay`, `Benchmark` to the rest of the system?**
@@ -114,8 +109,8 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `App` be split into smaller, more focused modules?**
   _Cohesion score 0.09425287356321839 - nodes in this community are weakly interconnected._
 - **Why does `Snapshot` connect `Snapshot` to `App`, `Stat`, `benchmark.rs`, `sensors.rs`?**
-  _High betweenness centrality (0.171) - this node is a cross-community bridge._
+  _High betweenness centrality (0.173) - this node is a cross-community bridge._
 - **Should `Stat` be split into smaller, more focused modules?**
-  _Cohesion score 0.08021390374331551 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.0773109243697479 - nodes in this community are weakly interconnected._
 - **Why does `App` connect `App` to `Stat`, `benchmark.rs`, `Snapshot`?**
-  _High betweenness centrality (0.141) - this node is a cross-community bridge._
+  _High betweenness centrality (0.156) - this node is a cross-community bridge._

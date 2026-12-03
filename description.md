@@ -39,7 +39,7 @@ Other tools = confusing. Tiny graphs, no labels, settings everywhere. Petrolium 
 | CPU temp | no unprivileged Windows API | n/a |
 | Frame rate / frame time | needs ETW present events (PresentMon-style) | later; benchmark has its own FPS |
 
-**Overlay** — always-on-top, click-through, transparent window with the stats you pick. Presets: Minimal, Detailed, Esports. Works over windowed / borderless games (not exclusive fullscreen — that needs DLL injection, which we refuse to do: anti-cheat risk). Per-game profiles and hotkey swap = later.
+**Overlay** — always-on-top, click-through, transparent window with the stats you pick. Presets: Minimal, Detailed, Esports. Works over windowed / borderless games (not exclusive fullscreen — that needs DLL injection, which we refuse to do: anti-cheat risk). Per-game profiles: each profile is a full overlay style tied to a program (e.g. `game.exe`) and applies automatically while that program is the foreground window; otherwise the Default style is used. Global hotkeys (no admin needed): Ctrl+Alt+O shows/hides the overlay, Ctrl+Alt+P cycles Auto, Default, then each profile (pinning a style).
 
 **Benchmark** — built in, no extra app. Renders a fixed GPU-heavy scene for 30 s while sampling sensors. Reports FPS avg / 1% low / min / max, temp, power, throttle events. Saves past runs and compares against the previous one. Same scene every time, so runs are comparable on one machine (not across machines or against other tools).
 
@@ -72,6 +72,8 @@ src/dashboard.rs  monitoring graphs + cards
 src/theme.rs      appearance model, themes, egui styling
 src/customize.rs  Appearance + overlay settings tabs
 src/overlay.rs    overlay window + presets
+src/profiles.rs   per-game overlay styles, auto/pinned choice
+src/winapi.rs     global hotkeys + foreground program (raw Win32 calls)
 src/benchmark.rs  scene, run, stats, saved runs
 src/alerts.rs     threshold checks
 src/store.rs      JSON persistence

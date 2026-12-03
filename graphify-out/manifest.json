@@ -30,9 +30,9 @@
     "semantic_hash": ""
   },
   "src/main.rs": {
-    "mtime": 1796282173.8598242,
-    "seen": 1796282294.5467541,
-    "ast_hash": "55cb50d8e9be5c503de7e1c7495bece4",
+    "mtime": 1796282563.3019547,
+    "seen": 1796282620.9319496,
+    "ast_hash": "b64847001401c35f1aff7e2bf6eabfd5",
     "semantic_hash": ""
   },
   "src/overlay.rs": {

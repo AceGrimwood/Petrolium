@@ -2,7 +2,7 @@
 
 use crate::history::History;
 use crate::sensors::Stat;
-use crate::theme::{Appearance, Level, color};
+use crate::theme::{Appearance, Level, OverlayStyle, color};
 use eframe::egui::{self, Align, Context, Layout, RichText, ViewportBuilder, ViewportCommand, ViewportId};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,9 +54,8 @@ fn short(s: Stat) -> &'static str {
 const MARGIN: f32 = 6.0;
 
 /// Draws the overlay for one frame. Call only while the overlay is switched on.
-pub fn show(ctx: &Context, history: &History, a: &Appearance, alerts: &[String]) {
+pub fn show(ctx: &Context, history: &History, a: &Appearance, o: &OverlayStyle, alerts: &[String]) {
     let Some(s) = history.latest() else { return };
-    let o = &a.overlay;
     let rows = (o.stats.len() + alerts.len()) as f32;
     let size = [o.width, rows * (o.font_size * 1.3 + 1.0) + 2.0 * MARGIN];
     let id = ViewportId::from_hash_of("overlay");

@@ -2,7 +2,8 @@
 
 use crate::overlay::Preset;
 use crate::sensors::Stat;
-use crate::theme::{Appearance, Rgba, Theme};
+use crate::profiles::Profile;
+use crate::theme::{Appearance, Level, OverlayStyle, Rgba, Theme};
 use eframe::egui::{self, Ui};
 
 fn pick(ui: &mut Ui, label: &str, c: &mut Rgba) {
@@ -82,11 +83,66 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
     });
 }
 
-pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, on: &mut bool) {
-    let o = &mut a.overlay;
-    ui.checkbox(on, "Show overlay on screen");
-    ui.label("Click-through and always on top. Works over windowed and borderless games, not exclusive fullscreen.");
-    ui.add_space(8.0);
+/// What the overlay tab edits besides the default style.
+pub struct OverlayEdit<'a> {
+    pub on: &'a mut bool,
+    pub profiles: &'a mut Vec<Profile>,
+    /// 0 = default style, i + 1 = profile i.
+    pub editing: &'a mut usize,
+    /// Which style is on screen right now, for display.
+    pub active: &'a str,
+    pub hotkey_error: &'a str,
+}
+
+pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, e: OverlayEdit) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        ui.checkbox(e.on, "Show overlay on screen");
+        ui.label("Click-through and always on top. Works over windowed and borderless games, not exclusive fullscreen.");
+        ui.label("Hotkeys: Ctrl+Alt+O shows/hides it. Ctrl+Alt+P cycles Auto, Default, then each profile.");
+        if !e.hotkey_error.is_empty() {
+            ui.colored_label(a.level(Level::Bad), e.hotkey_error);
+        }
+        ui.label(format!("In use now: {}", e.active));
+        ui.add_space(8.0);
+
+        ui.heading("Profiles");
+        ui.label("Auto uses a profile while its program is the foreground window; otherwise the Default style.");
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(e.editing, 0, "Default");
+            for (i, p) in e.profiles.iter().enumerate() {
+                ui.selectable_value(e.editing, i + 1, &p.name);
+            }
+            if ui.button("+ New profile").clicked() {
+                e.profiles.push(Profile { name: format!("Profile {}", e.profiles.len() + 1), style: a.overlay.clone(), ..Default::default() });
+                *e.editing = e.profiles.len();
+            }
+        });
+        *e.editing = (*e.editing).min(e.profiles.len());
+        let o = match e.editing.checked_sub(1) {
+            None => &mut a.overlay,
+            Some(i) => {
+                let mut delete = false;
+                let p = &mut e.profiles[i];
+                ui.horizontal(|ui| {
+                    ui.label("Name");
+                    ui.text_edit_singleline(&mut p.name);
+                    ui.label("Program");
+                    ui.add(egui::TextEdit::singleline(&mut p.exe).hint_text("game.exe"));
+                    delete = ui.button("Delete").clicked();
+                });
+                if delete {
+                    e.profiles.remove(i);
+                    *e.editing = 0;
+                    return;
+                }
+                &mut e.profiles[i].style
+            }
+        };
+        overlay_style(ui, o);
+    });
+}
+
+fn overlay_style(ui: &mut Ui, o: &mut OverlayStyle) {
     ui.heading("Stats shown");
     ui.horizontal(|ui| {
         ui.label("Presets:");

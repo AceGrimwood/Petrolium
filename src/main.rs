@@ -4,9 +4,11 @@ mod customize;
 mod dashboard;
 mod history;
 mod overlay;
+mod profiles;
 mod sensors;
 mod store;
 mod theme;
+mod winapi;
 mod words;
 
 use eframe::egui;
@@ -18,6 +20,7 @@ use std::sync::mpsc::Receiver;
 struct Settings {
     appearance: theme::Appearance,
     alerts: alerts::Alerts,
+    profiles: Vec<profiles::Profile>,
 }
 
 #[derive(PartialEq)]
@@ -41,6 +44,13 @@ struct App {
     saved: Settings,
     scale_edit: f32,
     overlay_on: bool,
+    hotkeys: Receiver<winapi::Hotkey>,
+    hotkey_error: String,
+    /// Last program seen in the foreground other than Petrolium itself.
+    game: Option<String>,
+    style_choice: profiles::Choice,
+    /// Overlay tab: 0 = default style, i + 1 = profile i.
+    editing_style: usize,
     bench: benchmark::Benchmark,
     /// Window size before a benchmark enlarged it.
     size_before_bench: Option<egui::Vec2>,
@@ -56,6 +66,9 @@ impl App {
         let mut settings: Settings = store::load("settings.json");
         settings.appearance.repair();
         theme::apply(&cc.egui_ctx, &settings.appearance);
+        let (htx, hotkeys) = std::sync::mpsc::channel();
+        let hctx = cc.egui_ctx.clone();
+        let hotkey_error = winapi::spawn_hotkeys(htx, move || hctx.request_repaint()).err().unwrap_or_default();
         Self {
             rx,
             gpu_name,
@@ -66,6 +79,11 @@ impl App {
             saved: settings.clone(),
             settings,
             overlay_on: false,
+            hotkeys,
+            hotkey_error,
+            game: None,
+            style_choice: Default::default(),
+            editing_style: 0,
             bench: Default::default(),
             size_before_bench: None,
             runs: store::load("benchmarks.json"),
@@ -77,6 +95,16 @@ impl App {
         while let Ok(s) = self.rx.try_recv() {
             self.bench.on_sample(&s);
             self.history.push(s);
+            // Once per sample is often enough to notice a game starting.
+            if let Some(exe) = winapi::foreground_exe().filter(|e| !e.eq_ignore_ascii_case("petrolium.exe")) {
+                self.game = Some(exe);
+            }
+        }
+        while let Ok(h) = self.hotkeys.try_recv() {
+            match h {
+                winapi::Hotkey::ToggleOverlay => self.overlay_on = !self.overlay_on,
+                winapi::Hotkey::CycleProfile => self.style_choice = self.style_choice.next(self.settings.profiles.len()),
+            }
         }
     }
 
@@ -92,6 +120,9 @@ impl eframe::App for App {
         self.drain_samples();
         let ctx = ui.ctx().clone();
         let firing = self.history.latest().map(|s| self.settings.alerts.firing(s)).unwrap_or_default();
+
+        let (style, active) = profiles::resolve(&self.settings.appearance.overlay, &self.settings.profiles, self.style_choice, self.game.as_deref());
+        let (style, active) = (style.clone(), active);
 
         egui::Panel::top("tabs").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -116,7 +147,17 @@ impl eframe::App for App {
 
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Dashboard => dashboard::show(ui, &mut self.settings.appearance, &self.history, &mut self.selected),
-            Tab::Overlay => customize::overlay_tab(ui, &mut self.settings.appearance, &mut self.overlay_on),
+            Tab::Overlay => customize::overlay_tab(
+                ui,
+                &mut self.settings.appearance,
+                customize::OverlayEdit {
+                    on: &mut self.overlay_on,
+                    profiles: &mut self.settings.profiles,
+                    editing: &mut self.editing_style,
+                    active: &active,
+                    hotkey_error: &self.hotkey_error,
+                },
+            ),
             Tab::Benchmark => {
                 if self.bench.running() {
                     ui.add(egui::ProgressBar::new(self.bench.progress()).text("Running… keep this window visible"));
@@ -185,7 +226,7 @@ impl eframe::App for App {
         }
 
         if self.overlay_on {
-            overlay::show(&ctx, &self.history, &self.settings.appearance, &firing);
+            overlay::show(&ctx, &self.history, &self.settings.appearance, &style, &firing);
         }
     }
 
