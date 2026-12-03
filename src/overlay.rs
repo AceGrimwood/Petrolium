@@ -49,14 +49,15 @@ pub fn show(ctx: &Context, history: &History, preset: Preset, alerts: &[String])
         .with_mouse_passthrough(true)
         .with_taskbar(false)
         .with_position([20.0, 20.0])
-        .with_inner_size([190.0, height]);
+        .with_inner_size([210.0, height]);
     ctx.show_viewport_immediate(ViewportId::from_hash_of("overlay"), builder, |ctx, _| {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(Color32::from_black_alpha(150)).inner_margin(6.0))
             .show(ctx, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 for stat in stats {
                     let v = crate::words::fmt(stat.value(s), stat.unit());
-                    ui.label(RichText::new(format!("{:<16}{v}", short(*stat))).monospace().color(Color32::WHITE));
+                    ui.label(RichText::new(format!("{:<10}{v:>9}", short(*stat))).monospace().color(Color32::WHITE));
                 }
                 for a in alerts {
                     ui.label(RichText::new(a).small().color(crate::words::BAD));

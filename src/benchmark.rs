@@ -145,6 +145,16 @@ fn delta(now: f32, before: Option<f32>) -> String {
     }
 }
 
+fn age(unix_secs: u64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    match now.saturating_sub(unix_secs) {
+        s if s < 90 => "just now".into(),
+        s if s < 5400 => format!("{} min ago", s / 60),
+        s if s < 172800 => format!("{} h ago", s / 3600),
+        s => format!("{} days ago", s / 86400),
+    }
+}
+
 pub fn show_runs(ui: &mut Ui, runs: &[Run]) {
     if runs.is_empty() {
         ui.label("No runs yet.");
@@ -157,7 +167,7 @@ pub fn show_runs(ui: &mut Ui, runs: &[Run]) {
         ui.end_row();
         for (i, r) in runs.iter().enumerate().rev() {
             let prev = i.checked_sub(1).map(|j| &runs[j]);
-            ui.label(format!("{}", r.unix_secs));
+            ui.label(age(r.unix_secs));
             ui.label(format!("{:.0}{}", r.fps_avg, delta(r.fps_avg, prev.map(|p| p.fps_avg))));
             ui.label(format!("{:.0}", r.fps_1pct_low));
             ui.label(format!("{:.0}", r.fps_min));
