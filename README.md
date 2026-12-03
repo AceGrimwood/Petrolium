@@ -2,6 +2,8 @@
 
 GPU/CPU monitor and in-game overlay for Windows. Read-only replacement for MSI Afterburner's monitoring: no overclocking.
 
+100% Vibecoded, but somehow it does the job better than Afterburner in terms of usability.
+
 ## Install
 
 1. Download `Petrolium-Setup-<version>.exe` from [Releases](https://github.com/AceGrimwood/Petrolium/releases/latest).
@@ -24,5 +26,3 @@ Needs an NVIDIA GPU for GPU stats.
 ```
 cargo build --release
 ```
-
-Releasing: see [RELEASING.md](RELEASING.md).
