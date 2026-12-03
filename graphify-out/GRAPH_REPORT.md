@@ -1,17 +1,17 @@
 # Graph Report - Petrolium  (2026-12-03)
 
 ## Corpus Check
-- 27 files · ~19,061 words
+- 27 files · ~19,063 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 5 file(s) not represented in the graph (top: (none) 2, .ico 1, .iss 1)
 
 ## Summary
 - 589 nodes · 1121 edges · 26 communities (23 shown, 3 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 42 edges (avg confidence: 0.74)
+- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 42 edges (avg confidence: 0.76)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `c0b9d2ee`
+- Built from commit: `db02b83e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -54,16 +54,16 @@
 10. `History` - 13 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Settings` --references--> `Alerts`  [INFERRED]
-  src/main.rs → src/alerts.rs
-- `App` --references--> `Run`  [INFERRED]
-  src/main.rs → src/benchmark.rs
 - `App` --references--> `Benchmark`  [INFERRED]
   src/main.rs → src/benchmark.rs
-- `show_runs()` --calls--> `fmt()`  [EXTRACTED]
-  src/benchmark.rs → src/words.rs
-- `graph()` --calls--> `color()`  [INFERRED]
-  src/dashboard.rs → src/theme.rs
+- `App` --references--> `Run`  [INFERRED]
+  src/main.rs → src/benchmark.rs
+- `App` --references--> `Fps`  [INFERRED]
+  src/main.rs → src/fps.rs
+- `App` --references--> `History`  [INFERRED]
+  src/main.rs → src/history.rs
+- `App` --references--> `Choice`  [INFERRED]
+  src/main.rs → src/profiles.rs
 
 ## Import Cycles
 - 1-file cycle: `src/dashboard.rs -> src/dashboard.rs`
@@ -163,7 +163,7 @@ Cohesion: 0.29
 Nodes (6): Build from source, First run, Fonts, Install, Other systems and graphics cards (experimental), Petrolium
 
 ## Knowledge Gaps
-- **68 isolated node(s):** `petrolium`, `Starting`, `Running`, `NoPermission`, `Dashboard` (+63 more)
+- **68 isolated node(s):** `petrolium`, `Alerts`, `Appearance`, `Benchmark`, `Dashboard` (+63 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 209 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **3 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -174,7 +174,7 @@ _Questions this graph is uniquely positioned to answer:_
   _High betweenness centrality (0.126) - this node is a cross-community bridge._
 - **Are the 7 inferred relationships involving `App` (e.g. with `Benchmark` and `Run`) actually correct?**
   _`App` has 7 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `petrolium`, `Starting`, `Running` to the rest of the system?**
+- **What connects `petrolium`, `Alerts`, `Appearance` to the rest of the system?**
   _68 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `App` be split into smaller, more focused modules?**
   _Cohesion score 0.07439613526570048 - nodes in this community are weakly interconnected._
