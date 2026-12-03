@@ -59,7 +59,11 @@ fn launch() -> Result<Child, Status> {
     }
     let exe = extract().map_err(|e| Status::Failed(format!("could not unpack PresentMon to {}: {e}", crate::store::path(PRESENTMON_FILE).display())))?;
     Command::new(exe)
-        .args(["--output_stdout", "--stop_existing_session", "--session_name", SESSION, "--no_track_input"])
+        // Only the time between presents is read. GPU and display tracking are off: PresentMon
+        // holds every frame back until the GPU and display report it, and on laptops whose
+        // GPUs share the screen (NVIDIA + Intel) those reports can stop, so no frame came out.
+        // They also multiply the events Windows must deliver, which made it drop them.
+        .args(["--output_stdout", "--stop_existing_session", "--session_name", SESSION, "--no_track_input", "--no_track_gpu", "--no_track_display"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
