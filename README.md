@@ -9,7 +9,6 @@ GPU/CPU monitor and in-game overlay for Windows. Read-only replacement for MSI A
 3. Start **Petrolium** from the Start menu.
 
 Updates: click **Check for updates** in the top right of the app.
-Uninstall: Settings → Apps → Petrolium.
 
 ## First run
 
