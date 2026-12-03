@@ -95,6 +95,7 @@ pub struct OverlayEdit<'a> {
     pub enabled: &'a mut bool,
     pub always_show: &'a mut bool,
     pub busy_windows: &'a mut bool,
+    pub use_rtss: &'a mut bool,
     /// Programs with a window open right now.
     pub open_programs: &'a [String],
     pub autostart: &'a mut bool,
@@ -169,6 +170,16 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
         ui.checkbox(e.enabled, "Show the overlay over games (Ctrl+Alt+O)");
         ui.checkbox(e.always_show, "Always show it, also when no game is in front");
         ui.checkbox(e.busy_windows, "Guess windowed games too: any program drawing 24+ FPS, except browsers and media apps (off: only fullscreen games and your list)");
+        if cfg!(windows) {
+            ui.checkbox(e.use_rtss, "Draw inside the game with RivaTuner (like Afterburner): no lag when switching windows, works in exclusive fullscreen");
+            if *e.use_rtss {
+                if crate::rtss::running() {
+                    ui.label("RivaTuner Statistics Server is running: the overlay is drawn by it. Graphs are not shown there; FPS and frame time come from RivaTuner. Its own settings (anti-cheat detection level, per-game profiles) apply.");
+                } else {
+                    ui.colored_label(a.level(Level::Warn), "RivaTuner Statistics Server is not running, so Petrolium's own overlay window is used. Install it from guru3d.com (free) and start it.");
+                }
+            }
+        }
         ui.checkbox(e.autostart, if cfg!(windows) { "Start Petrolium with Windows (hidden in the tray)" } else { "Start Petrolium when you sign in" });
         ui.label("A game is a program drawing frames that fills its screen, or one on your list below (Profiles). The overlay sits in its top-left corner.");
         ui.label("Works over windowed and borderless games, not exclusive fullscreen.");

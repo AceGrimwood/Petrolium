@@ -12,6 +12,7 @@ mod gpu_sysfs;
 mod history;
 mod overlay;
 mod profiles;
+mod rtss;
 mod sensors;
 mod store;
 mod theme;
@@ -46,6 +47,8 @@ struct Settings {
     always_show: bool,
     /// Windowed games and emulators count too: any program drawing frames at a game-like rate.
     busy_windows: bool,
+    /// Draw the overlay inside the game through RivaTuner Statistics Server, when it runs.
+    use_rtss: bool,
     /// Settings layout version; older files get their overlay brought up to date once.
     #[serde(default)]
     overlay_version: u32,
@@ -77,7 +80,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, overlay_version: OVERLAY_VERSION }
+        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, use_rtss: false, overlay_version: OVERLAY_VERSION }
     }
 }
 
@@ -106,6 +109,8 @@ struct App {
     fg: Option<winapi::Foreground>,
     /// Last game in front, kept a few seconds while it stays in front but blinks out of detection.
     game_seen: Option<(u32, Instant)>,
+    /// RivaTuner: text last written, whether RTSS took it, and when.
+    rtss: (String, bool, Instant),
     /// Programs with a window open, and when that list was read.
     open_programs: (Instant, Vec<String>),
     fg_checked: Instant,
@@ -182,6 +187,7 @@ impl App {
             fps,
             fg: None,
             game_seen: None,
+            rtss: (String::new(), false, Instant::now()),
             open_programs: (Instant::now() - Duration::from_secs(10), Vec::new()),
             fg_checked: Instant::now() - Duration::from_secs(1),
             names: HashMap::new(),
@@ -359,8 +365,9 @@ impl App {
         }
         let visible = !self.editor_open && self.overlay_visible();
         self.game_proc.store(self.game_seen.map_or(0, |(p, _)| p), std::sync::atomic::Ordering::Relaxed);
+        let in_rtss = self.feed_rtss(&style, visible, live, &frame_times);
         let frame = overlay::Frame {
-            visible,
+            visible: visible && !in_rtss,
             game_rect: self.game_seen.and(self.fg.as_ref()).map(|f| f.rect),
             live,
             frame_times: &frame_times,
@@ -372,6 +379,39 @@ impl App {
             // Live values while shown; otherwise keep watching for a game coming to the front.
             ctx.request_repaint_after(Duration::from_millis(250));
         }
+    }
+
+    /// With "Draw with RivaTuner" on, writes the overlay into RTSS; true while RTSS shows it, so
+    /// the window overlay stays hidden. RTSS not running: false, and the window overlay is used.
+    fn feed_rtss(&mut self, style: &theme::OverlayStyle, visible: bool, live: Option<fps::Live>, frame_times: &[f32]) -> bool {
+        if !self.settings.use_rtss {
+            if std::mem::take(&mut self.rtss.1) {
+                rtss::release();
+            }
+            return false;
+        }
+        let text = match self.history.latest() {
+            Some(snap) if visible => rtss::text(
+                style,
+                &overlay::Content {
+                    snap,
+                    history: None,
+                    live,
+                    frame_times,
+                    recording_secs: self.fps.recording().map(|r| r.1),
+                    clock: style.show_clock.then(overlay::clock),
+                    alerts: &self.firing,
+                },
+            ),
+            _ => String::new(),
+        };
+        // Unchanged text is rewritten now and then, so a restarted RTSS gets it back.
+        if text != self.rtss.0 || self.rtss.2.elapsed() > Duration::from_secs(1) {
+            self.rtss.1 = rtss::update(&text);
+            self.rtss.2 = Instant::now();
+            self.rtss.0 = text;
+        }
+        self.rtss.1
     }
 
     /// Check for a newer GitHub release, then download, verify and install it.
@@ -521,6 +561,7 @@ impl eframe::App for App {
                     enabled: &mut self.settings.overlay_enabled,
                     always_show: &mut self.settings.always_show,
                     busy_windows: &mut self.settings.busy_windows,
+                    use_rtss: &mut self.settings.use_rtss,
                     open_programs: &self.open_programs.1,
                     autostart: &mut self.autostart,
                     profiles: &mut self.settings.profiles,
@@ -611,6 +652,7 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        rtss::release();
         store::save("settings.json", &self.settings);
     }
 }
