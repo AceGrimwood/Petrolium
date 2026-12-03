@@ -18,14 +18,35 @@ pub fn path(name: &str) -> PathBuf {
     dir().join(name)
 }
 
-/// Missing or unreadable file -> default. A corrupt file must not stop the app starting.
+/// JSON text, ignoring the byte-order mark some editors (and PowerShell) put in front.
+fn parse<T: DeserializeOwned>(text: &str) -> Option<T> {
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()
+}
+
+/// Missing file -> default. A corrupt file must not stop the app starting, nor be lost when
+/// defaults are saved over it: it is kept as `<name>.bad`.
 pub fn load<T: DeserializeOwned + Default>(name: &str) -> T {
-    std::fs::read_to_string(path(name)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let p = path(name);
+    let Ok(text) = std::fs::read_to_string(&p) else { return T::default() };
+    parse(&text).unwrap_or_else(|| {
+        let _ = std::fs::copy(&p, path(&format!("{name}.bad")));
+        T::default()
+    })
 }
 
 pub fn save<T: Serialize>(name: &str, value: &T) {
     let _ = std::fs::create_dir_all(dir());
     if let Ok(s) = serde_json::to_string_pretty(value) {
         let _ = std::fs::write(path(name), s);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_json_with_byte_order_mark() {
+        assert_eq!(super::parse::<Vec<u8>>("\u{feff}[1, 2]"), Some(vec![1, 2]));
+        assert_eq!(super::parse::<Vec<u8>>("[1, 2]"), Some(vec![1, 2]));
+        assert_eq!(super::parse::<Vec<u8>>("nope"), None);
     }
 }
