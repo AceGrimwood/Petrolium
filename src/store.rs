@@ -43,7 +43,20 @@ pub fn load<T: DeserializeOwned + Default>(name: &str) -> T {
 pub fn save<T: Serialize>(name: &str, value: &T) {
     let _ = std::fs::create_dir_all(dir());
     if let Ok(s) = serde_json::to_string_pretty(value) {
-        let _ = std::fs::write(path(name), s);
+        // Written beside the file and moved over it: a crash or a killed process (the installer
+        // closing the app) can never leave a half-written settings file behind.
+        let tmp = path(&format!("{name}.tmp"));
+        if std::fs::write(&tmp, s).is_ok() && std::fs::rename(&tmp, path(name)).is_err() {
+            let _ = std::fs::remove_file(tmp);
+        }
+    }
+}
+
+/// Copies `name` to `copy` (same folder) unless that copy already exists.
+pub fn keep_copy(name: &str, copy: &str) {
+    let to = path(copy);
+    if !to.exists() {
+        let _ = std::fs::copy(path(name), to);
     }
 }
 

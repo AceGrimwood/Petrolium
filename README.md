@@ -1,3 +1,5 @@
+<p align="center"><img src="icon.png" alt="Petrolium icon" width="96"></p>
+
 # Petrolium
 
 GPU/CPU monitor and in-game overlay for Windows. Read-only replacement for MSI Afterburner's monitoring: no overclocking.

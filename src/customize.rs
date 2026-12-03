@@ -38,6 +38,8 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
             a.ui_scale = *scale_edit;
         }
         ui.add(egui::Slider::new(&mut a.font_size, 10.0..=24.0).text("Font size"));
+        ui.add(egui::Slider::new(&mut a.poll_ms, 200..=5000).logarithmic(true).suffix(" ms").text("Sensor polling interval"));
+        ui.label("How often sensors are read. Lower is smoother, at a little more CPU.");
         ui.horizontal(|ui| {
             ui.label("Font:");
             crate::fonts::picker(ui, "ui-font", &mut a.font);
@@ -92,6 +94,7 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
 pub struct OverlayEdit<'a> {
     pub enabled: &'a mut bool,
     pub always_show: &'a mut bool,
+    pub any_renderer: &'a mut bool,
     pub autostart: &'a mut bool,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
@@ -163,10 +166,11 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.checkbox(e.enabled, "Show the overlay over games (Ctrl+Alt+O)");
         ui.checkbox(e.always_show, "Always show it, also when no game is in front");
+        ui.checkbox(e.any_renderer, "Also over windowed games and emulators (RPCS3): any program drawing 24+ FPS, except browsers and media apps");
         if cfg!(windows) {
             ui.checkbox(e.autostart, "Start Petrolium with Windows (hidden in the tray)");
         }
-        ui.label("A game is a program drawing frames that fills its screen, or one you made a profile for. The overlay sits in its top-left corner.");
+        ui.label("A game is a program drawing frames that fills its screen, one you made a profile for, or (if ticked above) any busy windowed program. The overlay sits in its top-left corner.");
         ui.label("Works over windowed and borderless games, not exclusive fullscreen.");
         ui.label("Hotkeys: Ctrl+Alt+O on/off. Ctrl+Alt+P cycles Auto, Default, then each profile. Ctrl+Alt+B records a benchmark of the game.");
         if !e.hotkey_error.is_empty() {

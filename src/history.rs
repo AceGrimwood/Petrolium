@@ -3,8 +3,8 @@
 use crate::sensors::Snapshot;
 use std::collections::VecDeque;
 
-/// One hour at 1 sample/s.
-const CAPACITY: usize = 3600;
+/// One hour at 5 samples/s, the fastest polling; slower polling keeps more than an hour.
+const CAPACITY: usize = 18_000;
 
 #[derive(Default)]
 pub struct History(VecDeque<Snapshot>);

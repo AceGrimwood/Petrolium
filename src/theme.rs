@@ -154,6 +154,8 @@ impl OverlayStyle {
 pub struct Appearance {
     pub ui_scale: f32,
     pub font_size: f32,
+    /// Milliseconds between sensor readings.
+    pub poll_ms: u32,
     /// Installed font family for the interface; empty = built-in font.
     pub font: String,
     pub rounding: f32,
@@ -182,6 +184,7 @@ impl Default for Appearance {
         let mut a = Self {
             ui_scale: 1.0,
             font_size: 14.0,
+            poll_ms: 1000,
             font: String::new(),
             rounding: 2.0,
             window_bg: [0; 4],
@@ -274,6 +277,7 @@ impl Appearance {
         let accent = self.accent;
         self.graph_colors.resize(Stat::ALL.len(), accent);
         self.ui_scale = self.ui_scale.clamp(0.5, 3.0);
+        self.poll_ms = self.poll_ms.clamp(200, 5000);
         self.overlay.repair();
     }
 }

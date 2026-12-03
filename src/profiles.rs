@@ -48,15 +48,27 @@ pub fn is_game(profiles: &[Profile], exe: Option<&str>) -> bool {
     matching(profiles, exe).is_some()
 }
 
+/// Programs that draw frames all day without being games: never picked by `busy` detection
+/// (a profile for one of them still works).
+const NOT_GAMES: [&str; 14] = [
+    "explorer.exe", "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "helium.exe",
+    "discord.exe", "discordptb.exe", "spotify.exe", "vlc.exe", "obs64.exe", "claude.exe",
+];
+
 /// Is the foreground program a game the overlay should appear over?
 /// `rendering` is whether it is presenting frames, or `None` while FPS capture is unavailable.
-pub fn game_in_front(profiles: &[Profile], exe: Option<&str>, covers_monitor: bool, rendering: Option<bool>) -> bool {
+/// `busy`: it presents frames at a game-like rate, which also catches windowed games and
+/// emulators (RPCS3) that never fill the screen.
+pub fn game_in_front(profiles: &[Profile], exe: Option<&str>, covers_monitor: bool, rendering: Option<bool>, busy: bool) -> bool {
     let known = is_game(profiles, exe);
     let desktop = exe.is_none_or(|e| e.eq_ignore_ascii_case("explorer.exe"));
     match rendering {
         Some(false) => false,
         // A program drawing frames is a game if the user said so or it fills its screen.
-        Some(true) | None => known || (covers_monitor && !desktop),
+        Some(true) | None => {
+            let ordinary = exe.is_some_and(|e| NOT_GAMES.iter().any(|n| n.eq_ignore_ascii_case(e)));
+            known || (covers_monitor && !desktop) || (busy && !ordinary)
+        }
     }
 }
 
@@ -102,18 +114,27 @@ mod tests {
     fn game_detection_needs_frames_and_fullscreen_or_profile() {
         let ps = [prof("A", "a.exe")];
         // fullscreen and drawing frames
-        assert!(game_in_front(&ps, Some("x.exe"), true, Some(true)));
+        assert!(game_in_front(&ps, Some("x.exe"), true, Some(true), false));
         // windowed, drawing frames, but unknown: an ordinary app
-        assert!(!game_in_front(&ps, Some("x.exe"), false, Some(true)));
+        assert!(!game_in_front(&ps, Some("x.exe"), false, Some(true), false));
         // windowed game with a profile
-        assert!(game_in_front(&ps, Some("a.exe"), false, Some(true)));
+        assert!(game_in_front(&ps, Some("a.exe"), false, Some(true), false));
         // not drawing frames: never, even with a profile
-        assert!(!game_in_front(&ps, Some("a.exe"), true, Some(false)));
+        assert!(!game_in_front(&ps, Some("a.exe"), true, Some(false), false));
         // the desktop covers the screen but is not a game
-        assert!(!game_in_front(&ps, Some("explorer.exe"), true, Some(true)));
+        assert!(!game_in_front(&ps, Some("explorer.exe"), true, Some(true), false));
         // without FPS capture: fullscreen or profile
-        assert!(game_in_front(&ps, Some("x.exe"), true, None));
-        assert!(!game_in_front(&ps, Some("x.exe"), false, None));
+        assert!(game_in_front(&ps, Some("x.exe"), true, None, false));
+        assert!(!game_in_front(&ps, Some("x.exe"), false, None, false));
+    }
+
+    #[test]
+    fn busy_windowed_program_is_a_game_unless_ordinary() {
+        let ps = [prof("A", "a.exe")];
+        assert!(game_in_front(&ps, Some("rpcs3.exe"), false, Some(true), true));
+        assert!(!game_in_front(&ps, Some("rpcs3.exe"), false, Some(true), false));
+        assert!(!game_in_front(&ps, Some("Chrome.exe"), false, Some(true), true));
+        assert!(!game_in_front(&ps, Some("rpcs3.exe"), false, Some(false), true));
     }
 
     #[test]

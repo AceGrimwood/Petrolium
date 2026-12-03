@@ -42,10 +42,15 @@ struct Settings {
     overlay_enabled: bool,
     /// Also show it when no game is in front.
     always_show: bool,
+    /// Windowed games and emulators count too: any program drawing frames at a game-like rate.
+    any_renderer: bool,
     /// Settings layout version; older files get their overlay brought up to date once.
     #[serde(default)]
     overlay_version: u32,
 }
+
+/// A windowed program has to draw at least this many frames a second to count as a game.
+const MIN_GAME_FPS: f32 = 24.0;
 
 /// 2 = Afterburner-style overlay (outlined text, colored names, MB, clock).
 const OVERLAY_VERSION: u32 = 2;
@@ -70,7 +75,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, overlay_version: OVERLAY_VERSION }
+        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, any_renderer: true, overlay_version: OVERLAY_VERSION }
     }
 }
 
@@ -129,6 +134,8 @@ struct App {
     runs: Vec<benchmark::Run>,
     note: String,
     updater: update::Updater,
+    /// Sensor polling interval, shared with the sampler thread.
+    poll: std::sync::Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl App {
@@ -137,10 +144,15 @@ impl App {
         let tray = tray::Tray::new(move || tray_ctx.request_repaint()).map_err(|e| eprintln!("tray: {e}")).ok();
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = cc.egui_ctx.clone();
-        let gpu_name = sensors::spawn(tx, move || ctx.request_repaint()).unwrap_or_else(|| "No supported GPU found".into());
         let mut settings: Settings = store::load("settings.json");
         settings.appearance.repair();
+        if settings.overlay_version < OVERLAY_VERSION {
+            // upgrade() restyles the overlay: keep the file as it was, so nothing is lost for good.
+            store::keep_copy("settings.json", &format!("settings.before-overlay-v{OVERLAY_VERSION}.json"));
+        }
         settings.upgrade();
+        let poll = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(settings.appearance.poll_ms));
+        let gpu_name = sensors::spawn(tx, poll.clone(), move || ctx.request_repaint()).unwrap_or_else(|| "No supported GPU found".into());
         theme::apply(&cc.egui_ctx, &settings.appearance);
         let (htx, hotkeys) = std::sync::mpsc::channel();
         let hctx = cc.egui_ctx.clone();
@@ -179,6 +191,7 @@ impl App {
             runs: store::load("benchmarks.json"),
             note: String::new(),
             updater: Default::default(),
+            poll,
         }
     }
 
@@ -216,8 +229,10 @@ impl App {
     /// The process of the game in front, if a game is in front.
     fn game_pid(&self) -> Option<u32> {
         let f = self.fg.as_ref()?;
-        let rendering = (self.fps.status() == fps::Status::Running).then(|| self.fps.rendering().contains(&f.pid));
-        profiles::game_in_front(&self.settings.profiles, f.exe.as_deref(), f.covers_monitor, rendering).then_some(f.pid)
+        let capturing = self.fps.status() == fps::Status::Running;
+        let rendering = capturing.then(|| self.fps.rendering().contains(&f.pid));
+        let busy = capturing && self.settings.any_renderer && self.fps.live(f.pid).is_some_and(|l| l.fps >= MIN_GAME_FPS);
+        profiles::game_in_front(&self.settings.profiles, f.exe.as_deref(), f.covers_monitor, rendering, busy).then_some(f.pid)
     }
 
     fn overlay_visible(&self) -> bool {
@@ -393,6 +408,7 @@ impl eframe::App for App {
             let c = ctx.clone();
             self.fps = fps::Fps::start(move || c.request_repaint());
         }
+        self.poll.store(self.settings.appearance.poll_ms, std::sync::atomic::Ordering::Relaxed);
         if self.settings != self.saved {
             if self.settings.appearance != self.saved.appearance {
                 theme::apply(ctx, &self.settings.appearance);
@@ -470,6 +486,7 @@ impl eframe::App for App {
                 customize::OverlayEdit {
                     enabled: &mut self.settings.overlay_enabled,
                     always_show: &mut self.settings.always_show,
+                    any_renderer: &mut self.settings.any_renderer,
                     autostart: &mut self.autostart,
                     profiles: &mut self.settings.profiles,
                     editing: &mut self.editing_style,

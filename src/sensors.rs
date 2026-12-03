@@ -66,7 +66,6 @@ fn throttle_reason(r: ThrottleReasons) -> Option<String> {
     (!why.is_empty()).then(|| why.join(" + "))
 }
 
-pub const SAMPLE_EVERY: Duration = Duration::from_secs(1);
 
 pub struct Sampler {
     nvml: Option<Nvml>,
@@ -128,7 +127,8 @@ impl Sampler {
 
 /// Runs the sampler on its own thread so the UI never waits on a driver call.
 /// Stops when the receiver is dropped.
-pub fn spawn(tx: Sender<Snapshot>, on_sample: impl Fn() + Send + 'static) -> Option<String> {
+/// `every_ms` is read before each wait, so changing it takes effect at the next reading.
+pub fn spawn(tx: Sender<Snapshot>, every_ms: std::sync::Arc<std::sync::atomic::AtomicU32>, on_sample: impl Fn() + Send + 'static) -> Option<String> {
     let mut sampler = Sampler::new();
     let name = sampler.gpu_name();
     std::thread::spawn(move || loop {
@@ -136,7 +136,7 @@ pub fn spawn(tx: Sender<Snapshot>, on_sample: impl Fn() + Send + 'static) -> Opt
             return;
         }
         on_sample();
-        std::thread::sleep(SAMPLE_EVERY);
+        std::thread::sleep(Duration::from_millis(every_ms.load(std::sync::atomic::Ordering::Relaxed) as u64));
     });
     name
 }
