@@ -2,6 +2,7 @@ mod alerts;
 mod benchmark;
 mod customize;
 mod dashboard;
+mod fps;
 mod history;
 mod overlay;
 mod profiles;
@@ -14,7 +15,9 @@ mod words;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -22,13 +25,33 @@ struct Settings {
     appearance: theme::Appearance,
     alerts: alerts::Alerts,
     profiles: Vec<profiles::Profile>,
-    /// Show the overlay by itself while a profile's program is in front.
-    auto_show: bool,
+    /// Master switch (Ctrl+Alt+O): the overlay appears over games.
+    overlay_enabled: bool,
+    /// Also show it when no game is in front.
+    always_show: bool,
+    /// False in settings saved before FPS existed; their overlays get the FPS rows once.
+    #[serde(default)]
+    has_fps_rows: bool,
+}
+
+impl Settings {
+    fn upgrade(&mut self) {
+        if self.has_fps_rows {
+            return;
+        }
+        self.has_fps_rows = true;
+        let styles = std::iter::once(&mut self.appearance.overlay).chain(self.profiles.iter_mut().map(|p| &mut p.style));
+        for o in styles {
+            o.stats.retain(|s| !matches!(s, sensors::Stat::Fps | sensors::Stat::FrameTime));
+            o.stats.splice(0..0, [sensors::Stat::Fps, sensors::Stat::FrameTime]);
+            o.width = o.width.max(300.0);
+        }
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), auto_show: true }
+        Self { appearance: Default::default(), alerts: Default::default(), profiles: Vec::new(), overlay_enabled: true, always_show: false, has_fps_rows: true }
     }
 }
 
@@ -52,10 +75,12 @@ struct App {
     /// What is on disk / applied, to notice changes.
     saved: Settings,
     scale_edit: f32,
-    /// Overlay switched on by hand.
-    overlay_on: bool,
-    /// Hotkey hid an auto-shown overlay; cleared when the foreground program changes.
-    auto_suppressed: bool,
+    fps: fps::Fps,
+    /// The window in front (never Petrolium's own), refreshed a few times a second.
+    fg: Option<winapi::Foreground>,
+    fg_checked: Instant,
+    /// Program names by pid, for the list of programs drawing frames.
+    names: HashMap<u32, Option<String>>,
     /// Mirrors the Windows startup list.
     autostart: bool,
     tray: Option<tray::Tray>,
@@ -83,9 +108,12 @@ impl App {
         let gpu_name = sensors::spawn(tx, move || ctx.request_repaint()).unwrap_or_else(|| "No NVIDIA GPU found".into());
         let mut settings: Settings = store::load("settings.json");
         settings.appearance.repair();
+        settings.upgrade();
         theme::apply(&cc.egui_ctx, &settings.appearance);
         let (htx, hotkeys) = std::sync::mpsc::channel();
         let hctx = cc.egui_ctx.clone();
+        let fctx = cc.egui_ctx.clone();
+        let fps = fps::Fps::start(move || fctx.request_repaint());
         let hotkey_error = winapi::spawn_hotkeys(htx, move || hctx.request_repaint()).err().unwrap_or_default();
         Self {
             rx,
@@ -96,8 +124,10 @@ impl App {
             scale_edit: settings.appearance.ui_scale,
             saved: settings.clone(),
             settings,
-            overlay_on: false,
-            auto_suppressed: false,
+            fps,
+            fg: None,
+            fg_checked: Instant::now() - Duration::from_secs(1),
+            names: HashMap::new(),
             autostart: winapi::autostart_enabled(),
             tray,
             quitting: false,
@@ -114,38 +144,71 @@ impl App {
     }
 
     fn drain_samples(&mut self) {
-        while let Ok(s) = self.rx.try_recv() {
+        let live = self.game_pid().and_then(|pid| self.fps.live(pid));
+        while let Ok(mut s) = self.rx.try_recv() {
+            if let Some(l) = live {
+                (s.fps, s.frametime_ms, s.fps_1pct_low) = (Some(l.fps), Some(l.frametime_ms), Some(l.low_1pct));
+            }
             self.bench.on_sample(&s);
             self.history.push(s);
-            // Once per sample is often enough to notice a game starting.
-            if let Some(exe) = winapi::foreground_exe().filter(|e| !e.eq_ignore_ascii_case("petrolium.exe")) {
-                if self.game.as_deref() != Some(&exe) {
-                    self.auto_suppressed = false;
-                    self.game = Some(exe);
-                }
-            }
         }
         while let Ok(h) = self.hotkeys.try_recv() {
             match h {
-                winapi::Hotkey::ToggleOverlay => self.toggle_overlay(),
+                winapi::Hotkey::ToggleOverlay => self.settings.overlay_enabled = !self.settings.overlay_enabled,
                 winapi::Hotkey::CycleProfile => self.style_choice = self.style_choice.next(self.settings.profiles.len()),
+                winapi::Hotkey::ToggleRecording => self.toggle_recording(),
             }
         }
     }
 
-    /// Is the overlay on screen right now?
-    fn overlay_visible(&self) -> bool {
-        self.overlay_on || (self.settings.auto_show && !self.auto_suppressed && profiles::is_game(&self.settings.profiles, self.game.as_deref()))
+    /// Looks at the foreground window at most 4 times a second.
+    fn refresh_foreground(&mut self) {
+        if self.fg_checked.elapsed() < Duration::from_millis(250) {
+            return;
+        }
+        self.fg_checked = Instant::now();
+        let fg = winapi::foreground().filter(|f| f.pid != std::process::id());
+        if let Some(exe) = fg.as_ref().and_then(|f| f.exe.clone()) {
+            self.game = Some(exe);
+        }
+        self.fg = fg;
     }
 
-    /// Flip what the user sees: hides an auto-shown overlay until the foreground program changes.
-    fn toggle_overlay(&mut self) {
-        if self.overlay_visible() {
-            self.overlay_on = false;
-            self.auto_suppressed = true;
+    /// The process of the game in front, if a game is in front.
+    fn game_pid(&self) -> Option<u32> {
+        let f = self.fg.as_ref()?;
+        let rendering = (self.fps.status() == fps::Status::Running).then(|| self.fps.rendering().contains(&f.pid));
+        profiles::game_in_front(&self.settings.profiles, f.exe.as_deref(), f.covers_monitor, rendering).then_some(f.pid)
+    }
+
+    fn overlay_visible(&self) -> bool {
+        self.settings.overlay_enabled && (self.settings.always_show || self.game_pid().is_some())
+    }
+
+    /// Ctrl+Alt+B: start recording the game in front, or stop and save the result.
+    fn toggle_recording(&mut self) {
+        if let Some((pid, frames)) = self.fps.stop_recording() {
+            let secs = frames.iter().sum::<f32>() as f64 / 1000.0;
+            let samples: Vec<sensors::Snapshot> = self.history.window(secs).cloned().collect();
+            let name = self.exe(pid).unwrap_or_else(|| format!("process {pid}"));
+            self.note = match benchmark::make_run(&self.gpu_name, Some(name.clone()), &frames, &samples, 1.0) {
+                Some(run) => {
+                    let msg = format!("Recorded {name}: {:.0} FPS average, {:.0} 1% low. See the Benchmark tab.", run.fps_avg, run.fps_1pct_low);
+                    self.runs.push(run);
+                    store::save("benchmarks.json", &self.runs);
+                    msg
+                }
+                None => format!("Recording of {name} caught no frames."),
+            };
+        } else if let Some(pid) = self.game_pid() {
+            self.fps.start_recording(pid);
         } else {
-            self.overlay_on = true;
+            self.note = "Ctrl+Alt+B records the game in front, but no game is in front (or FPS capture is off).".into();
         }
+    }
+
+    fn exe(&mut self, pid: u32) -> Option<String> {
+        self.names.entry(pid).or_insert_with(|| winapi::exe_name(pid)).clone()
     }
 
     fn handle_tray(&mut self, ctx: &egui::Context) {
@@ -158,8 +221,8 @@ impl App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
-                tray::Action::ToggleOverlay => self.toggle_overlay(),
-                tray::Action::ToggleAutoShow => self.settings.auto_show = !self.settings.auto_show,
+                tray::Action::ToggleOverlay => self.settings.overlay_enabled = !self.settings.overlay_enabled,
+                tray::Action::ToggleAlwaysShow => self.settings.always_show = !self.settings.always_show,
                 tray::Action::ToggleAutostart => self.autostart = !self.autostart,
                 tray::Action::Quit => {
                     self.quitting = true;
@@ -178,6 +241,7 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.refresh_foreground();
         self.drain_samples();
         let ctx = ui.ctx().clone();
         let autostart_before = self.autostart;
@@ -213,22 +277,38 @@ impl eframe::App for App {
             }
         });
 
+        let rendering: Vec<(u32, String, f32)> = if self.tab == Tab::Overlay {
+            let mut v: Vec<_> = self.fps.rendering().into_iter().filter_map(|pid| Some((pid, self.exe(pid)?, self.fps.live(pid)?.fps))).collect();
+            v.sort_by(|a, b| b.2.total_cmp(&a.2));
+            v
+        } else {
+            Vec::new()
+        };
+        let fps_status = self.fps.status();
+        let mut restart_fps = false;
         egui::CentralPanel::default().show(ui, |ui| match self.tab {
             Tab::Dashboard => dashboard::show(ui, &mut self.settings.appearance, &self.history, &mut self.selected),
             Tab::Overlay => customize::overlay_tab(
                 ui,
                 &mut self.settings.appearance,
                 customize::OverlayEdit {
-                    on: &mut self.overlay_on,
-                    auto_show: &mut self.settings.auto_show,
+                    enabled: &mut self.settings.overlay_enabled,
+                    always_show: &mut self.settings.always_show,
                     autostart: &mut self.autostart,
                     profiles: &mut self.settings.profiles,
                     editing: &mut self.editing_style,
                     active: &active,
                     hotkey_error: &self.hotkey_error,
+                    fps_status: &fps_status,
+                    rendering: &rendering,
+                    restart_fps: &mut restart_fps,
+                    note: &mut self.note,
                 },
             ),
             Tab::Benchmark => {
+                if !self.note.is_empty() {
+                    ui.label(&self.note);
+                }
                 if self.bench.running() {
                     ui.add(egui::ProgressBar::new(self.bench.progress()).text("Running… keep this window visible"));
                     let mut finished = false;
@@ -247,6 +327,7 @@ impl eframe::App for App {
                     }
                 } else {
                     ui.label(format!("Draws a fixed scene for {} s and records FPS, temperature, power and throttling.", benchmark::DURATION.as_secs()));
+                    ui.label("In a game: Ctrl+Alt+B starts recording, press it again to stop. The result lands here.");
                     if ui.button("Start benchmark").clicked() {
                         self.size_before_bench = ctx.input(|i| i.viewport().inner_rect).map(|r| r.size());
                         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(benchmark::SCENE + egui::vec2(40.0, 160.0)));
@@ -287,6 +368,13 @@ impl eframe::App for App {
             }
         });
 
+        if restart_fps {
+            self.fps = fps::Fps::start({
+                let c = ctx.clone();
+                move || c.request_repaint()
+            });
+        }
+
         if self.settings != self.saved {
             if self.settings.appearance != self.saved.appearance {
                 theme::apply(&ctx, &self.settings.appearance);
@@ -301,12 +389,22 @@ impl eframe::App for App {
                 self.note = e;
             }
         }
-        let visible = self.overlay_visible();
         if let Some(t) = &self.tray {
-            t.sync(visible, self.settings.auto_show, self.autostart);
+            t.sync(self.settings.overlay_enabled, self.settings.always_show, self.autostart);
         }
-        if visible {
-            overlay::show(&ctx, &self.history, &self.settings.appearance, &style, &firing);
+        if self.overlay_visible() {
+            let pid = self.game_pid();
+            let game = overlay::Game {
+                rect: pid.and(self.fg.as_ref()).map(|f| f.rect),
+                live: pid.and_then(|p| self.fps.live(p)),
+                frame_times: pid.map_or_else(Vec::new, |p| self.fps.frame_times(p, 180)),
+                recording_secs: self.fps.recording().map(|r| r.1),
+            };
+            overlay::show(&ctx, &self.history, &self.settings.appearance, &style, &firing, &game);
+            ctx.request_repaint_after(Duration::from_millis(250));
+        } else if self.settings.overlay_enabled {
+            // Keep watching for a game coming to the front.
+            ctx.request_repaint_after(Duration::from_millis(500));
         }
     }
 
@@ -332,4 +430,25 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native("Petrolium", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sensors::Stat;
+
+    #[test]
+    fn old_settings_gain_fps_rows_once_and_new_ones_are_left_alone() {
+        let mut old: Settings = serde_json::from_str(r#"{"appearance":{"overlay":{"stats":["GpuTemp"]}}}"#).unwrap();
+        assert!(!old.has_fps_rows);
+        old.upgrade();
+        assert_eq!(old.appearance.overlay.stats, [Stat::Fps, Stat::FrameTime, Stat::GpuTemp]);
+        old.appearance.overlay.stats = vec![Stat::Ram];
+        old.upgrade();
+        assert_eq!(old.appearance.overlay.stats, [Stat::Ram]);
+        let mut new = Settings::default();
+        new.appearance.overlay.stats = vec![Stat::Ram];
+        new.upgrade();
+        assert_eq!(new.appearance.overlay.stats, [Stat::Ram]);
+    }
 }

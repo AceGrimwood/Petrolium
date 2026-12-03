@@ -7,6 +7,7 @@ use std::sync::mpsc::Sender;
 pub enum Hotkey {
     ToggleOverlay,
     CycleProfile,
+    ToggleRecording,
 }
 
 #[repr(C)]
@@ -29,6 +30,22 @@ unsafe extern "system" {
     fn FindWindowW(class: *const u16, title: *const u16) -> isize;
     fn ShowWindow(hwnd: isize, cmd: i32) -> i32;
     fn SetForegroundWindow(hwnd: isize) -> i32;
+    fn GetWindowRect(hwnd: isize, rect: *mut [i32; 4]) -> i32;
+    fn MonitorFromWindow(hwnd: isize, flags: u32) -> isize;
+    fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
+}
+
+#[link(name = "shell32")]
+unsafe extern "system" {
+    fn ShellExecuteW(hwnd: isize, verb: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
+}
+
+#[repr(C)]
+struct MonitorInfo {
+    size: u32,
+    monitor: [i32; 4],
+    work: [i32; 4],
+    flags: u32,
 }
 
 #[link(name = "advapi32")]
@@ -43,9 +60,13 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn CreateMutexW(attrs: *const u8, initial_owner: i32, name: *const u16) -> isize;
+    fn CreateJobObjectW(attrs: *const u8, name: *const u16) -> isize;
+    fn SetInformationJobObject(job: isize, class: i32, info: *const u8, len: u32) -> i32;
+    fn AssignProcessToJobObject(job: isize, process: isize) -> i32;
     fn GetLastError() -> u32;
-    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
-    fn QueryFullProcessImageNameW(process: isize, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+    fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
+    fn Process32FirstW(snapshot: isize, entry: *mut ProcessEntry) -> i32;
+    fn Process32NextW(snapshot: isize, entry: *mut ProcessEntry) -> i32;
     fn CloseHandle(h: isize) -> i32;
 }
 
@@ -53,14 +74,29 @@ const MOD_ALT: u32 = 1;
 const MOD_CONTROL: u32 = 2;
 const MOD_NOREPEAT: u32 = 0x4000;
 const WM_HOTKEY: u32 = 0x0312;
-const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+const TH32CS_SNAPPROCESS: u32 = 2;
 
-/// Ctrl+Alt+O and Ctrl+Alt+P, delivered on `tx`. Returns an error text if another program already owns a key.
+/// PROCESSENTRY32W
+#[repr(C)]
+struct ProcessEntry {
+    size: u32,
+    usage: u32,
+    pid: u32,
+    heap: usize,
+    module: u32,
+    threads: u32,
+    parent: u32,
+    priority: i32,
+    flags: u32,
+    exe: [u16; 260],
+}
+
+/// Ctrl+Alt+O, Ctrl+Alt+P and Ctrl+Alt+B, delivered on `tx`. Returns an error text if another program already owns a key.
 pub fn spawn_hotkeys(tx: Sender<Hotkey>, on_press: impl Fn() + Send + 'static) -> Result<(), String> {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         // Registration and the message loop must live on the same thread.
-        let keys = [(1, 'O', Hotkey::ToggleOverlay), (2, 'P', Hotkey::CycleProfile)];
+        let keys = [(1, 'O', Hotkey::ToggleOverlay), (2, 'P', Hotkey::CycleProfile), (3, 'B', Hotkey::ToggleRecording)];
         let mut failed = Vec::new();
         for (id, key, _) in keys {
             if unsafe { RegisterHotKey(0, id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, key as u32) } == 0 {
@@ -87,8 +123,19 @@ pub fn spawn_hotkeys(tx: Sender<Hotkey>, on_press: impl Fn() + Send + 'static) -
     }
 }
 
-/// File name of the program owning the foreground window, e.g. `game.exe`.
-pub fn foreground_exe() -> Option<String> {
+/// The window in front and the program it belongs to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Foreground {
+    pub pid: u32,
+    pub exe: Option<String>,
+    /// Screen rectangle in physical pixels: left, top, right, bottom.
+    pub rect: [i32; 4],
+    /// Covers its whole monitor (fullscreen or borderless), as games usually do.
+    pub covers_monitor: bool,
+}
+
+pub fn foreground() -> Option<Foreground> {
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
     unsafe {
         let hwnd = GetForegroundWindow();
         if hwnd == 0 {
@@ -96,20 +143,77 @@ pub fn foreground_exe() -> Option<String> {
         }
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, &mut pid);
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h == 0 {
-            return None; // elevated or protected process
-        }
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
-        CloseHandle(h);
-        if ok == 0 {
+        let mut rect = [0i32; 4];
+        GetWindowRect(hwnd, &mut rect);
+        let mut mi = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, monitor: [0; 4], work: [0; 4], flags: 0 };
+        let covers_monitor = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) != 0
+            && rect[0] <= mi.monitor[0]
+            && rect[1] <= mi.monitor[1]
+            && rect[2] >= mi.monitor[2]
+            && rect[3] >= mi.monitor[3];
+        Some(Foreground { pid, exe: exe_name(pid), rect, covers_monitor })
+    }
+}
+
+/// File name of a process, e.g. `game.exe`. Read from the process list, so it also works for
+/// elevated or anti-cheat-protected games that refuse to be opened.
+pub fn exe_name(pid: u32) -> Option<String> {
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == -1 {
             return None;
         }
-        let path = String::from_utf16_lossy(&buf[..len as usize]);
-        path.rsplit(['\\', '/']).next().map(str::to_string)
+        let mut e = ProcessEntry { size: std::mem::size_of::<ProcessEntry>() as u32, usage: 0, pid: 0, heap: 0, module: 0, threads: 0, parent: 0, priority: 0, flags: 0, exe: [0; 260] };
+        let mut found = None;
+        let mut ok = Process32FirstW(snap, &mut e);
+        while ok != 0 {
+            if e.pid == pid {
+                let len = e.exe.iter().position(|c| *c == 0).unwrap_or(e.exe.len());
+                found = Some(String::from_utf16_lossy(&e.exe[..len]));
+                break;
+            }
+            ok = Process32NextW(snap, &mut e);
+        }
+        CloseHandle(snap);
+        found
     }
+}
+
+/// Ends `child` when Petrolium ends, even if Petrolium is killed.
+pub fn kill_with_us(child: &std::process::Child) {
+    use std::os::windows::io::AsRawHandle;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+    const EXTENDED_LIMIT_INFORMATION: i32 = 9;
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION is 144 bytes on x64; LimitFlags sits after two i64s.
+    let mut info = [0u8; 144];
+    info[16..20].copy_from_slice(&JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE.to_le_bytes());
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job != 0 {
+            SetInformationJobObject(job, EXTENDED_LIMIT_INFORMATION, info.as_ptr(), info.len() as u32);
+            AssignProcessToJobObject(job, child.as_raw_handle() as isize);
+            // The job handle is deliberately never closed: closing it is what kills the child.
+        }
+    }
+}
+
+fn this_user() -> String {
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    match std::env::var("USERDOMAIN") {
+        Ok(d) if !d.is_empty() => format!("{d}\\{user}"),
+        _ => user,
+    }
+}
+
+/// Asks Windows (one admin prompt) to add this user to "Performance Log Users"
+/// (well-known SID S-1-5-32-559, so it works whatever the system language), which lets
+/// FPS capture run without admin from the next sign-in on.
+pub fn request_fps_permission() -> Result<(), String> {
+    const SW_HIDE: i32 = 0;
+    let user = this_user().replace('\'', "''");
+    let params = format!("-NoProfile -Command \"Add-LocalGroupMember -SID 'S-1-5-32-559' -Member '{user}'\"");
+    let rc = unsafe { ShellExecuteW(0, wide("runas").as_ptr(), wide("powershell.exe").as_ptr(), wide(&params).as_ptr(), std::ptr::null(), SW_HIDE) };
+    if rc > 32 { Ok(()) } else { Err("The admin prompt was cancelled or refused.".into()) }
 }
 
 fn wide(s: &str) -> Vec<u16> {

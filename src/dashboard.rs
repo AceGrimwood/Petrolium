@@ -20,7 +20,6 @@ pub fn graph(ui: &mut Ui, a: &Appearance, h: &History, stat: Stat, height: f32, 
     let lo = pts.iter().map(|p| p.1).fold(f32::INFINITY, f32::min);
     let hi = pts.iter().map(|p| p.1).fold(f32::NEG_INFINITY, f32::max);
     let cur = pts.last().map(|p| p.1);
-    let u = stat.unit();
 
     ui.horizontal(|ui| {
         ui.label(RichText::new(stat.label()).strong());
@@ -28,7 +27,7 @@ pub fn graph(ui: &mut Ui, a: &Appearance, h: &History, stat: Stat, height: f32, 
             ui.label(RichText::new(format!("min {lo:.0}   max {hi:.0}")).small().color(color(a.dim)));
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new(words::fmt(cur, u)).strong().color(a.graph_color(stat)));
+            ui.label(RichText::new(stat.fmt(cur, true)).strong().color(a.graph_color(stat)));
         });
     });
 
@@ -101,7 +100,7 @@ fn card(ui: &mut Ui, a: &Appearance, stat: Stat, s: &Snapshot, selected: bool) -
             ui.set_max_width(190.0);
             ui.vertical(|ui| {
                 ui.label(RichText::new(stat.label()).color(color(a.dim)));
-                ui.label(RichText::new(words::fmt(value, stat.unit())).size(a.font_size * 2.3).strong());
+                ui.label(RichText::new(stat.fmt(value, true)).size(a.font_size * 2.3).strong());
                 if value.is_some() {
                     ui.label(RichText::new(word).color(lc));
                 } else {

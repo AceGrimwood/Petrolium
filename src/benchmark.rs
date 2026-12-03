@@ -15,6 +15,10 @@ const LAYERS: usize = 300;
 pub struct Run {
     pub unix_secs: u64,
     pub gpu: String,
+    /// Program recorded with the in-game hotkey; `None` = the built-in scene.
+    pub game: Option<String>,
+    pub secs: Option<f32>,
+    pub fps_01pct_low: Option<f32>,
     pub pixels_per_point: f32,
     pub fps_avg: f32,
     pub fps_1pct_low: f32,
@@ -69,7 +73,7 @@ impl Benchmark {
         if elapsed >= DURATION {
             let run = summarize(a, gpu, ui.ctx().pixels_per_point());
             self.active = None;
-            return Some(run);
+            return run;
         }
 
         let (rect, _) = ui.allocate_exact_size(SCENE, egui::Sense::hover());
@@ -100,41 +104,77 @@ fn avg(v: impl Iterator<Item = f32>) -> Option<f32> {
     (n > 0).then(|| sum / n as f32)
 }
 
-fn summarize(a: &Active, gpu: &str, pixels_per_point: f32) -> Run {
-    // Drop the first frame: its delta spans window setup, not rendering.
-    let mut times: Vec<f32> = a.frame_secs.iter().copied().skip(1).filter(|t| *t > 0.0).collect();
-    times.sort_by(|x, y| y.total_cmp(x)); // slowest first
-    let fps = |t: f32| 1.0 / t;
-    let total: f32 = times.iter().sum();
-    let worst = (times.len() / 100).max(1);
-    let low_1pct = times.iter().take(worst).sum::<f32>() / worst as f32;
-    let temps = || a.samples.iter().filter_map(|s| s.gpu_temp);
-    let powers = || a.samples.iter().filter_map(|s| s.power_w);
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct FrameStats {
+    pub avg_fps: f32,
+    /// FPS of the average of the slowest 1% / 0.1% of frames.
+    pub low_1pct: f32,
+    pub low_01pct: f32,
+    pub min_fps: f32,
+    pub max_fps: f32,
+}
+
+/// Frame-rate figures from frame times in milliseconds.
+pub fn frame_stats(frames_ms: &[f32]) -> Option<FrameStats> {
+    let mut t: Vec<f32> = frames_ms.iter().copied().filter(|t| *t > 0.0 && t.is_finite()).collect();
+    if t.is_empty() {
+        return None;
+    }
+    t.sort_by(|x, y| y.total_cmp(x)); // slowest first
+    let worst = |frac: f32| {
+        let n = ((t.len() as f32 * frac) as usize).max(1);
+        1000.0 / (t.iter().take(n).sum::<f32>() / n as f32)
+    };
+    Some(FrameStats {
+        avg_fps: 1000.0 * t.len() as f32 / t.iter().sum::<f32>(),
+        low_1pct: worst(0.01),
+        low_01pct: worst(0.001),
+        min_fps: 1000.0 / t[0],
+        max_fps: 1000.0 / t[t.len() - 1],
+    })
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
+/// One saved result from frame times plus the sensor samples taken meanwhile.
+pub fn make_run(gpu: &str, game: Option<String>, frames_ms: &[f32], samples: &[Snapshot], pixels_per_point: f32) -> Option<Run> {
+    let f = frame_stats(frames_ms)?;
+    let temps = || samples.iter().filter_map(|s| s.gpu_temp);
+    let powers = || samples.iter().filter_map(|s| s.power_w);
     let mut events = 0;
     let mut was = false;
-    for s in &a.samples {
+    for s in samples {
         let now = s.throttle.is_some();
         if now && !was {
             events += 1;
         }
         was = now;
     }
-    Run {
-        unix_secs: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs()),
+    Some(Run {
+        unix_secs: unix_now(),
         gpu: gpu.to_string(),
+        game,
+        secs: Some(frames_ms.iter().sum::<f32>() / 1000.0),
+        fps_01pct_low: Some(f.low_01pct),
         pixels_per_point,
-        fps_avg: times.len() as f32 / total.max(f32::EPSILON),
-        fps_1pct_low: fps(low_1pct.max(f32::EPSILON)),
-        fps_min: fps(times.first().copied().unwrap_or(1.0)),
-        fps_max: fps(times.last().copied().unwrap_or(1.0)),
+        fps_avg: f.avg_fps,
+        fps_1pct_low: f.low_1pct,
+        fps_min: f.min_fps,
+        fps_max: f.max_fps,
         temp_avg: avg(temps()),
         temp_max: temps().reduce(f32::max),
         power_avg: avg(powers()),
         power_max: powers().reduce(f32::max),
         throttle_events: events,
-    }
+    })
+}
+
+fn summarize(a: &Active, gpu: &str, pixels_per_point: f32) -> Option<Run> {
+    // Drop the first frame: its delta spans window setup, not rendering.
+    let ms: Vec<f32> = a.frame_secs.iter().skip(1).map(|t| t * 1000.0).collect();
+    make_run(gpu, None, &ms, &a.samples, pixels_per_point)
 }
 
 /// "+5%" / "-3%" against a previous value; empty if there is nothing to compare.
@@ -147,8 +187,7 @@ fn delta(now: f32, before: Option<f32>, same_scale: bool) -> String {
 }
 
 fn age(unix_secs: u64) -> String {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    match now.saturating_sub(unix_secs) {
+    match unix_now().saturating_sub(unix_secs) {
         s if s < 90 => "just now".into(),
         s if s < 5400 => format!("{} min ago", s / 60),
         s if s < 172800 => format!("{} h ago", s / 3600),
@@ -162,17 +201,23 @@ pub fn show_runs(ui: &mut Ui, runs: &[Run]) {
         return;
     }
     egui::Grid::new("runs").striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
-        for h in ["When", "FPS avg", "1% low", "min", "max", "temp max", "power avg", "throttle"] {
+        for h in ["When", "What", "FPS avg", "1% low", "0.1% low", "temp max", "power avg", "throttle"] {
             ui.strong(h);
         }
         ui.end_row();
         for (i, r) in runs.iter().enumerate().rev() {
-            let prev = i.checked_sub(1).map(|j| &runs[j]);
+            // Compare with the previous run of the same thing (same game, or the built-in scene).
+            let prev = runs[..i].iter().rev().find(|p| p.game == r.game);
             ui.label(age(r.unix_secs));
-            ui.label(format!("{:.0}{}", r.fps_avg, delta(r.fps_avg, prev.map(|p| p.fps_avg), prev.is_none_or(|p| p.pixels_per_point == r.pixels_per_point))));
+            ui.label(match (&r.game, r.secs) {
+                (Some(g), Some(s)) => format!("{g} ({s:.0} s)"),
+                (Some(g), None) => g.clone(),
+                (None, _) => "Built-in scene".into(),
+            });
+            let same_scale = r.game.is_some() || prev.is_none_or(|p| p.pixels_per_point == r.pixels_per_point);
+            ui.label(format!("{:.0}{}", r.fps_avg, delta(r.fps_avg, prev.map(|p| p.fps_avg), same_scale)));
             ui.label(format!("{:.0}", r.fps_1pct_low));
-            ui.label(format!("{:.0}", r.fps_min));
-            ui.label(format!("{:.0}", r.fps_max));
+            ui.label(r.fps_01pct_low.map_or("–".into(), |v| format!("{v:.0}")));
             ui.label(crate::words::fmt(r.temp_max, "°C"));
             ui.label(crate::words::fmt(r.power_avg, " W"));
             ui.label(format!("{}", r.throttle_events));
@@ -199,7 +244,7 @@ mod tests {
         let mut f = vec![5.0];
         f.extend(std::iter::repeat(0.01).take(99));
         f.push(0.1);
-        let r = summarize(&active(f, &[]), "gpu", 1.0);
+        let r = summarize(&active(f, &[]), "gpu", 1.0).unwrap();
         assert!((r.fps_min - 10.0).abs() < 0.1);
         assert!((r.fps_max - 100.0).abs() < 0.5);
         assert!((r.fps_1pct_low - 10.0).abs() < 0.1);
@@ -208,10 +253,20 @@ mod tests {
 
     #[test]
     fn counts_throttle_episodes_not_samples() {
-        let r = summarize(&active(vec![0.0, 0.01, 0.01], &[false, true, true, false, true]), "gpu", 1.0);
+        let r = summarize(&active(vec![0.0, 0.01, 0.01], &[false, true, true, false, true]), "gpu", 1.0).unwrap();
         assert_eq!(r.throttle_events, 2);
         assert_eq!(r.temp_max, Some(70.0));
         assert_eq!(r.power_avg, Some(50.0));
+    }
+
+    #[test]
+    fn point_one_percent_low_uses_the_single_worst_frame_of_a_thousand() {
+        let mut f = vec![10.0; 999];
+        f.push(100.0);
+        let s = frame_stats(&f).unwrap();
+        assert!((s.low_01pct - 10.0).abs() < 0.01);
+        assert!(frame_stats(&[]).is_none());
+        assert!(frame_stats(&[0.0, -1.0]).is_none());
     }
 
     #[test]

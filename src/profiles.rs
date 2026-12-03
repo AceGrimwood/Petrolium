@@ -48,6 +48,18 @@ pub fn is_game(profiles: &[Profile], exe: Option<&str>) -> bool {
     matching(profiles, exe).is_some()
 }
 
+/// Is the foreground program a game the overlay should appear over?
+/// `rendering` is whether it is presenting frames, or `None` while FPS capture is unavailable.
+pub fn game_in_front(profiles: &[Profile], exe: Option<&str>, covers_monitor: bool, rendering: Option<bool>) -> bool {
+    let known = is_game(profiles, exe);
+    let desktop = exe.is_none_or(|e| e.eq_ignore_ascii_case("explorer.exe"));
+    match rendering {
+        Some(false) => false,
+        // A program drawing frames is a game if the user said so or it fills its screen.
+        Some(true) | None => known || (covers_monitor && !desktop),
+    }
+}
+
 /// The style to draw and a label saying why.
 pub fn resolve<'a>(default: &'a OverlayStyle, profiles: &'a [Profile], choice: Choice, game: Option<&str>) -> (&'a OverlayStyle, String) {
     let (idx, auto) = match choice {
@@ -84,6 +96,24 @@ mod tests {
         assert!(is_game(&ps, Some("A.EXE")));
         assert!(!is_game(&ps, Some("b.exe")));
         assert!(!is_game(&ps, None));
+    }
+
+    #[test]
+    fn game_detection_needs_frames_and_fullscreen_or_profile() {
+        let ps = [prof("A", "a.exe")];
+        // fullscreen and drawing frames
+        assert!(game_in_front(&ps, Some("x.exe"), true, Some(true)));
+        // windowed, drawing frames, but unknown: an ordinary app
+        assert!(!game_in_front(&ps, Some("x.exe"), false, Some(true)));
+        // windowed game with a profile
+        assert!(game_in_front(&ps, Some("a.exe"), false, Some(true)));
+        // not drawing frames: never, even with a profile
+        assert!(!game_in_front(&ps, Some("a.exe"), true, Some(false)));
+        // the desktop covers the screen but is not a game
+        assert!(!game_in_front(&ps, Some("explorer.exe"), true, Some(true)));
+        // without FPS capture: fullscreen or profile
+        assert!(game_in_front(&ps, Some("x.exe"), true, None));
+        assert!(!game_in_front(&ps, Some("x.exe"), false, None));
     }
 
     #[test]

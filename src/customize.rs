@@ -2,6 +2,7 @@
 
 use crate::overlay::Preset;
 use crate::sensors::Stat;
+use crate::fps::Status;
 use crate::profiles::Profile;
 use crate::theme::{Appearance, Level, OverlayStyle, Rgba, Theme};
 use eframe::egui::{self, Ui};
@@ -85,8 +86,8 @@ pub fn appearance_tab(ui: &mut Ui, a: &mut Appearance, scale_edit: &mut f32) {
 
 /// What the overlay tab edits besides the default style.
 pub struct OverlayEdit<'a> {
-    pub on: &'a mut bool,
-    pub auto_show: &'a mut bool,
+    pub enabled: &'a mut bool,
+    pub always_show: &'a mut bool,
     pub autostart: &'a mut bool,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
@@ -94,19 +95,79 @@ pub struct OverlayEdit<'a> {
     /// Which style is on screen right now, for display.
     pub active: &'a str,
     pub hotkey_error: &'a str,
+    pub fps_status: &'a Status,
+    /// Programs drawing frames right now: pid, program, FPS.
+    pub rendering: &'a [(u32, String, f32)],
+    /// Set when the user asks to try FPS capture again.
+    pub restart_fps: &'a mut bool,
+    pub note: &'a mut String,
 }
 
-pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, e: OverlayEdit) {
+fn fps_section(ui: &mut Ui, a: &Appearance, e: &mut OverlayEdit) {
+    ui.heading("FPS capture");
+    match e.fps_status {
+        Status::Starting => {
+            ui.label("Starting…");
+        }
+        Status::Running => {
+            ui.colored_label(a.level(Level::Good), "Running. Frame rates come from Windows' own present events: nothing is injected into games.");
+        }
+        Status::NoPermission => {
+            ui.colored_label(a.level(Level::Warn), "Windows only lets administrators and members of \"Performance Log Users\" read frame events.");
+            ui.label("Either run Petrolium as administrator, or add yourself to that group once (one admin prompt), then sign out and back in.");
+            ui.horizontal(|ui| {
+                if ui.button("Add me to Performance Log Users").clicked() {
+                    *e.note = match crate::winapi::request_fps_permission() {
+                        Ok(()) => "Done once you confirm the prompt. Sign out of Windows and back in, then FPS works.".into(),
+                        Err(err) => err,
+                    };
+                }
+                if ui.button("Try again").clicked() {
+                    *e.restart_fps = true;
+                }
+            });
+        }
+        Status::Failed(why) => {
+            ui.colored_label(a.level(Level::Bad), format!("FPS capture stopped: {why}"));
+            if ui.button("Try again").clicked() {
+                *e.restart_fps = true;
+            }
+        }
+    }
+    if !e.note.is_empty() {
+        ui.label(e.note.as_str());
+    }
+    if !e.rendering.is_empty() {
+        ui.label("Programs drawing frames now (fullscreen ones count as games automatically; make a profile for windowed games):");
+        egui::Grid::new("rendering").striped(true).show(ui, |ui| {
+            for (_, exe, fps) in e.rendering {
+                ui.label(exe);
+                ui.label(format!("{fps:.0} FPS"));
+                let known = e.profiles.iter().any(|p| p.exe.eq_ignore_ascii_case(exe));
+                if !known && ui.button("Make profile").clicked() {
+                    e.profiles.push(Profile { name: exe.trim_end_matches(".exe").to_string(), exe: exe.clone(), style: a.overlay.clone() });
+                    *e.editing = e.profiles.len();
+                }
+                ui.end_row();
+            }
+        });
+    }
+}
+
+pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
     egui::ScrollArea::vertical().show(ui, |ui| {
-        ui.checkbox(e.on, "Show overlay on screen");
-        ui.checkbox(e.auto_show, "Show it automatically while a profile's game is in front");
+        ui.checkbox(e.enabled, "Show the overlay over games (Ctrl+Alt+O)");
+        ui.checkbox(e.always_show, "Always show it, also when no game is in front");
         ui.checkbox(e.autostart, "Start Petrolium with Windows (hidden in the tray)");
-        ui.label("Click-through and always on top. Works over windowed and borderless games, not exclusive fullscreen.");
-        ui.label("Hotkeys: Ctrl+Alt+O shows/hides it. Ctrl+Alt+P cycles Auto, Default, then each profile.");
+        ui.label("A game is a program drawing frames that fills its screen, or one you made a profile for. The overlay sits in its top-left corner.");
+        ui.label("Works over windowed and borderless games, not exclusive fullscreen.");
+        ui.label("Hotkeys: Ctrl+Alt+O on/off. Ctrl+Alt+P cycles Auto, Default, then each profile. Ctrl+Alt+B records a benchmark of the game.");
         if !e.hotkey_error.is_empty() {
             ui.colored_label(a.level(Level::Bad), e.hotkey_error);
         }
         ui.label(format!("In use now: {}", e.active));
+        ui.add_space(8.0);
+        fps_section(ui, a, &mut e);
         ui.add_space(8.0);
 
         ui.heading("Profiles");
@@ -184,11 +245,13 @@ fn overlay_style(ui: &mut Ui, o: &mut OverlayStyle) {
     ui.add(egui::Slider::new(&mut o.font_size, 8.0..=40.0).text("Text size"));
     ui.add(egui::Slider::new(&mut o.width, 120.0..=500.0).text("Width"));
     ui.horizontal(|ui| {
-        ui.label("Position (px from top-left):");
+        ui.label("Offset from the game's top-left corner (px):");
         ui.add(egui::DragValue::new(&mut o.pos[0]).range(0.0..=7680.0).prefix("x "));
         ui.add(egui::DragValue::new(&mut o.pos[1]).range(0.0..=4320.0).prefix("y "));
     });
     ui.checkbox(&mut o.show_units, "Show units (°C, %, MHz…)");
+    ui.checkbox(&mut o.grouped, "Group rows like Afterburner (GPU, VRAM, CPU, RAM, FPS on one line each)");
+    ui.checkbox(&mut o.frametime_graph, "Frame-time graph");
     egui::Grid::new("ocolors").num_columns(3).show(ui, |ui| {
         pick(ui, "Label color", &mut o.label);
         pick(ui, "Value color", &mut o.value);

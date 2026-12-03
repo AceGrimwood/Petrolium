@@ -30,6 +30,10 @@ pub struct Snapshot {
     pub ram_total_gb: Option<f32>,
     pub cpu_usage: Option<f32>,
     pub cpu_mhz: Option<f32>,
+    /// Frame rate of the game in front, from PresentMon; filled in by the UI, not the sampler.
+    pub fps: Option<f32>,
+    pub frametime_ms: Option<f32>,
+    pub fps_1pct_low: Option<f32>,
 }
 
 impl Snapshot {
@@ -139,13 +143,39 @@ pub enum Stat {
     CpuUsage,
     CpuClock,
     Ram,
+    Fps,
+    FrameTime,
+    Fps1Low,
 }
 
 impl Stat {
-    pub const ALL: [Stat; 11] = [
+    /// New stats go at the end: saved per-stat colors and labels are stored by this position.
+    pub const ALL: [Stat; 14] = [
         Stat::GpuTemp, Stat::GpuUsage, Stat::CoreClock, Stat::MemClock, Stat::Vram, Stat::Fan,
         Stat::Power, Stat::PowerLimit, Stat::CpuUsage, Stat::CpuClock, Stat::Ram,
+        Stat::Fps, Stat::FrameTime, Stat::Fps1Low,
     ];
+
+    /// Overlay row this stat belongs to in the grouped (Afterburner) layout.
+    pub fn group(self) -> &'static str {
+        match self {
+            Stat::GpuTemp | Stat::GpuUsage | Stat::CoreClock | Stat::Fan | Stat::Power | Stat::PowerLimit => "GPU",
+            Stat::MemClock | Stat::Vram => "VRAM",
+            Stat::CpuUsage | Stat::CpuClock => "CPU",
+            Stat::Ram => "RAM",
+            Stat::Fps | Stat::FrameTime | Stat::Fps1Low => "FPS",
+        }
+    }
+
+    /// Value with this stat's precision and, if asked, its unit; `None` becomes "n/a".
+    pub fn fmt(self, v: Option<f32>, with_unit: bool) -> String {
+        let Some(v) = v else { return "n/a".into() };
+        let unit = if with_unit { self.unit() } else { "" };
+        match self {
+            Stat::FrameTime => format!("{v:.1}{unit}"),
+            _ => format!("{v:.0}{unit}"),
+        }
+    }
 
     pub fn index(self) -> usize {
         Stat::ALL.iter().position(|s| *s == self).unwrap_or(0)
@@ -172,6 +202,9 @@ impl Stat {
             Stat::CpuUsage => "CPU usage",
             Stat::CpuClock => "CPU clock",
             Stat::Ram => "RAM used",
+            Stat::Fps => "Framerate",
+            Stat::FrameTime => "Frame time",
+            Stat::Fps1Low => "1% low",
         }
     }
 
@@ -181,6 +214,9 @@ impl Stat {
             Stat::CoreClock | Stat::MemClock | Stat::CpuClock => " MHz",
             Stat::Power => " W",
             Stat::GpuUsage | Stat::Vram | Stat::Fan | Stat::PowerLimit | Stat::CpuUsage | Stat::Ram => "%",
+            Stat::Fps => " FPS",
+            Stat::FrameTime => " ms",
+            Stat::Fps1Low => " FPS",
         }
     }
 
@@ -197,6 +233,9 @@ impl Stat {
             Stat::CpuUsage => s.cpu_usage,
             Stat::CpuClock => s.cpu_mhz,
             Stat::Ram => s.ram_pct(),
+            Stat::Fps => s.fps,
+            Stat::FrameTime => s.frametime_ms,
+            Stat::Fps1Low => s.fps_1pct_low,
         }
     }
 
@@ -205,6 +244,7 @@ impl Stat {
         match self {
             Stat::Fan => "this GPU reports no fan (common on laptops)",
             Stat::PowerLimit | Stat::Power => "driver does not report power for this GPU",
+            Stat::Fps | Stat::FrameTime | Stat::Fps1Low => "no game in front, or FPS capture is off (see the Overlay tab)",
             _ => "not reported by the driver",
         }
     }

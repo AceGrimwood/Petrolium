@@ -8,7 +8,7 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 pub enum Action {
     Open,
     ToggleOverlay,
-    ToggleAutoShow,
+    ToggleAlwaysShow,
     ToggleAutostart,
     Quit,
 }
@@ -16,7 +16,7 @@ pub enum Action {
 pub struct Tray {
     _icon: TrayIcon,
     overlay: CheckMenuItem,
-    auto_show: CheckMenuItem,
+    always_show: CheckMenuItem,
     autostart: CheckMenuItem,
     pub actions: Receiver<Action>,
 }
@@ -42,19 +42,19 @@ impl Tray {
     /// Must be created on the thread that runs the window event loop.
     pub fn new(on_event: impl Fn() + Send + Sync + Clone + 'static) -> Result<Self, String> {
         let open = MenuItem::new("Open Petrolium", true, None);
-        let overlay = CheckMenuItem::new("Show overlay", true, false, None);
-        let auto_show = CheckMenuItem::new("Show overlay automatically with games", true, false, None);
+        let overlay = CheckMenuItem::new("Show overlay over games (Ctrl+Alt+O)", true, false, None);
+        let always_show = CheckMenuItem::new("Always show overlay, not only in games", true, false, None);
         let autostart = CheckMenuItem::new("Start with Windows", true, false, None);
         let quit = MenuItem::new("Quit", true, None);
         let menu = Menu::new();
-        menu.append_items(&[&open, &PredefinedMenuItem::separator(), &overlay, &auto_show, &autostart, &PredefinedMenuItem::separator(), &quit])
+        menu.append_items(&[&open, &PredefinedMenuItem::separator(), &overlay, &always_show, &autostart, &PredefinedMenuItem::separator(), &quit])
             .map_err(|e| e.to_string())?;
 
         let (tx, actions) = channel();
         let ids: [(MenuId, Action); 5] = [
             (open.id().clone(), Action::Open),
             (overlay.id().clone(), Action::ToggleOverlay),
-            (auto_show.id().clone(), Action::ToggleAutoShow),
+            (always_show.id().clone(), Action::ToggleAlwaysShow),
             (autostart.id().clone(), Action::ToggleAutostart),
             (quit.id().clone(), Action::Quit),
         ];
@@ -79,12 +79,12 @@ impl Tray {
             .with_icon(icon())
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self { _icon, overlay, auto_show, autostart, actions })
+        Ok(Self { _icon, overlay, always_show, autostart, actions })
     }
 
     /// Reflect current state in the menu check marks.
-    pub fn sync(&self, overlay: bool, auto_show: bool, autostart: bool) {
-        for (item, on) in [(&self.overlay, overlay), (&self.auto_show, auto_show), (&self.autostart, autostart)] {
+    pub fn sync(&self, overlay: bool, always_show: bool, autostart: bool) {
+        for (item, on) in [(&self.overlay, overlay), (&self.always_show, always_show), (&self.autostart, autostart)] {
             if item.is_checked() != on {
                 item.set_checked(on);
             }

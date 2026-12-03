@@ -35,6 +35,9 @@ pub struct OverlayStyle {
     pub width: f32,
     pub pos: [f32; 2],
     pub show_units: bool,
+    /// One line per group (GPU, VRAM, CPU, RAM, FPS) like Afterburner, instead of one line per stat.
+    pub grouped: bool,
+    pub frametime_graph: bool,
     /// Custom row names, one per `Stat::ALL`; empty = built-in name.
     pub labels: Vec<String>,
     pub bg: Rgba,
@@ -47,13 +50,15 @@ impl Default for OverlayStyle {
         Self {
             stats: crate::overlay::Preset::Detailed.stats().to_vec(),
             font_size: 14.0,
-            width: 210.0,
-            pos: [20.0, 20.0],
+            width: 300.0,
+            pos: [10.0, 10.0],
             show_units: true,
+            grouped: true,
+            frametime_graph: true,
             labels: Vec::new(),
-            bg: [0, 0, 0, 120],
-            label: [235, 235, 235, 255],
-            value: [255, 150, 0, 255],
+            bg: [0, 0, 0, 110],
+            label: [255, 140, 30, 255],
+            value: [240, 240, 240, 255],
         }
     }
 }
