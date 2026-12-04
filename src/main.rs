@@ -287,6 +287,10 @@ impl App {
                 }
             }
         }
+        // Removed from the games list: no longer the game, also not the one last found.
+        if self.game_seen.and_then(|(p, _)| self.exe(p)).is_some_and(|e| self.settings.removed_games.iter().any(|r| r.eq_ignore_ascii_case(&e))) {
+            self.game_seen = None;
+        }
         // A game stays one for a few seconds after it was last confirmed while in front.
         let in_front = self.game_seen.filter(|(pid, seen)| {
             self.fg.as_ref().is_some_and(|f| f.pid == *pid) && (seen.elapsed() < Duration::from_secs(4) || self.front_since.elapsed() < Duration::from_secs(4))
