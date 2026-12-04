@@ -41,6 +41,8 @@ struct Settings {
     alerts: alerts::Alerts,
     /// Programs the overlay appears over, by file name (e.g. `javaw.exe`), in the default style.
     games: Vec<String>,
+    /// Programs removed from `games`: not taken as games on their own again ("Add as game" undoes it).
+    removed_games: Vec<String>,
     /// Programs with their own overlay style.
     profiles: Vec<profiles::Profile>,
     /// Master switch (Ctrl+Alt+O): the overlay appears over games.
@@ -89,7 +91,7 @@ impl Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { appearance: Default::default(), alerts: Default::default(), games: Vec::new(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, overlay_version: OVERLAY_VERSION }
+        Self { appearance: Default::default(), alerts: Default::default(), games: Vec::new(), removed_games: Vec::new(), profiles: Vec::new(), overlay_enabled: true, always_show: false, busy_windows: false, overlay_version: OVERLAY_VERSION }
     }
 }
 
@@ -270,7 +272,7 @@ impl App {
         let capturing = self.fps.status() == fps::Status::Running && !self.fps.stalled();
         let rendering = capturing.then(|| self.fps.rendering().contains(&f.pid));
         let busy = capturing && self.settings.busy_windows && self.fps.live(f.pid).is_some_and(|l| l.fps >= MIN_GAME_FPS);
-        profiles::game_in_front(&self.settings.games, &self.settings.profiles, f.exe.as_deref(), f.windows_game, f.covers_monitor, rendering, busy).then_some(f.pid)
+        profiles::game_in_front(&self.settings.games, &self.settings.removed_games, &self.settings.profiles, f.exe.as_deref(), f.windows_game, f.covers_monitor, rendering, busy).then_some(f.pid)
     }
 
     /// The last game found stays the game: switched back to, it shows at once, before it draws
@@ -565,6 +567,7 @@ impl eframe::App for App {
                     open_programs: &self.open_programs.1,
                     autostart: &mut self.autostart,
                     games: &mut self.settings.games,
+                    removed_games: &mut self.settings.removed_games,
                     profiles: &mut self.settings.profiles,
                     editing: &mut self.editing_style,
                     active: &active,

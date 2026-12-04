@@ -98,6 +98,8 @@ pub struct OverlayEdit<'a> {
     pub autostart: &'a mut bool,
     /// Programs the overlay appears over.
     pub games: &'a mut Vec<String>,
+    /// Programs removed from the games list, so they are not found again on their own.
+    pub removed_games: &'a mut Vec<String>,
     pub profiles: &'a mut Vec<Profile>,
     /// 0 = default style, i + 1 = profile i.
     pub editing: &'a mut usize,
@@ -171,13 +173,19 @@ fn fps_section(ui: &mut Ui, a: &Appearance, e: &mut OverlayEdit) {
                     ui.label(exe);
                     ui.label(format!("{fps:.0} FPS"));
                     if !crate::profiles::is_game(e.games, e.profiles, Some(exe)) && ui.button("Add as game").clicked() {
-                        e.games.push(exe.clone());
+                        add_game(e.games, e.removed_games, exe.clone());
                     }
                     ui.end_row();
                 }
             });
         });
     });
+}
+
+/// Puts a program on the games list, undoing an earlier Remove.
+fn add_game(games: &mut Vec<String>, removed: &mut Vec<String>, exe: String) {
+    removed.retain(|r| !r.eq_ignore_ascii_case(&exe));
+    games.push(exe);
 }
 
 pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
@@ -202,14 +210,14 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
         ui.add_space(8.0);
 
         ui.heading("Games");
-        ui.label("The overlay always shows over these when they are in front, windowed or not.");
+        ui.label("The overlay always shows over these when they are in front, windowed or not. A removed program is not taken as a game again until you add it back.");
         ui.horizontal(|ui| {
             ui.label("Add an open window:");
             egui::ComboBox::from_id_salt("add-open").selected_text("Choose a program").show_ui(ui, |ui| {
                 let fresh: Vec<String> = e.open_programs.iter().filter(|x| !crate::profiles::is_game(e.games, e.profiles, Some(x))).cloned().collect();
                 for exe in fresh {
                     if ui.selectable_label(false, &exe).clicked() {
-                        e.games.push(exe);
+                        add_game(e.games, e.removed_games, exe);
                     }
                 }
             });
@@ -226,7 +234,10 @@ pub fn overlay_tab(ui: &mut Ui, a: &mut Appearance, mut e: OverlayEdit) {
             }
         });
         if let Some(i) = remove {
-            e.games.remove(i);
+            let g = e.games.remove(i);
+            if !e.removed_games.iter().any(|r| r.eq_ignore_ascii_case(&g)) {
+                e.removed_games.push(g);
+            }
         }
         ui.add_space(8.0);
 
